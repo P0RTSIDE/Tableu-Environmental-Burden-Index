@@ -1,0 +1,5 @@
+# Statewide percentile weights for the cumulative burden score.
+# The three weights must sum to 1. Asthma stays outside this score.
+hazard_exposure: 0.3333333333
+pollution_proximity: 0.3333333333
+population_vulnerability: 0.3333333334
