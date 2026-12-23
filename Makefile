@@ -13,7 +13,7 @@ VENV := .venv
 PYTHON := $(VENV)/bin/python
 PIP := $(VENV)/bin/pip
 
-.PHONY: help db-up db-down db-wait schema db-check venv tracts nri acs places tri ces aq fire scores export all
+.PHONY: help db-up db-down db-wait schema db-check venv tracts nri acs places tri ces aq fire scores export dashboard all
 
 help:
 	@echo "Targets:"
@@ -27,12 +27,13 @@ help:
 	@echo "  make acs        Load ACS 5-year tract estimates"
 	@echo "  make places     Load CDC PLACES asthma and COPD estimates"
 	@echo "  make tri        Load EPA TRI facilities and tract proximity measures"
-	@echo "  make ces        Load CalEnviroScreen 5.0 benchmark scores"
+	@echo "  make ces        Load and validate CalEnviroScreen 5.0 benchmark scores"
 	@echo "  make aq         Load tract PM2.5 and ozone values"
 	@echo "  make fire       Load 2025 fire detections and smoke days"
 	@echo "  make scores     Build features, percentiles, and cumulative scores"
 	@echo "  make export     Write Tableau CSV and GeoJSON files"
-	@echo "  make all        Rebuild the database, scores, and Tableau exports"
+	@echo "  make dashboard  Copy the Tableau exports into the dashboard data folder"
+	@echo "  make all        Rebuild the database, scores, Tableau exports, and dashboard data"
 
 db-up:
 	@test -f .env || (echo "Copy .env.example to .env before starting the database." && exit 1)
@@ -98,6 +99,8 @@ tri: db-wait
 ces: db-wait
 	@test -x $(PYTHON) || (echo "Create the virtualenv with make venv." && exit 1)
 	$(PYTHON) src/load_ces.py
+	$(PSQL) -f sql/12_validate_ces.sql
+	$(PYTHON) src/check_ces_validation.py
 
 aq: db-wait
 	@test -x $(PYTHON) || (echo "Create the virtualenv with make venv." && exit 1)
@@ -121,4 +124,10 @@ export: db-wait
 	@test -x $(PYTHON) || (echo "Create the virtualenv with make venv." && exit 1)
 	$(PYTHON) src/export_tableau.py
 
-all: db-up schema venv tracts nri acs places tri ces aq fire scores export
+dashboard: export
+	mkdir -p dashboard/public/data
+	cp exports/tract_burden.csv dashboard/public/data/tract_burden.csv
+	cp exports/tract_boundaries.geojson dashboard/public/data/tract_boundaries.geojson
+	cp exports/tri_facilities.csv dashboard/public/data/tri_facilities.csv
+
+all: db-up schema venv tracts nri acs places tri ces aq fire scores export dashboard

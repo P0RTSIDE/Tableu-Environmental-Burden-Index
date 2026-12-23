@@ -12,3 +12,5 @@ data/processed/*
 
 exports/*
 !exports/.gitkeep
+
+*.whl

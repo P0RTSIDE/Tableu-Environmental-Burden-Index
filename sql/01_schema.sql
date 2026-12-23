@@ -199,7 +199,7 @@ CREATE TABLE source_registry (
     notes TEXT
 );
 
--- Phase 2 tables. These stay empty until those layers are added.
+-- Phase 2 tables for air quality, fire and smoke, and the CalEnviroScreen benchmark.
 CREATE TABLE aq_tract (
     geoid TEXT PRIMARY KEY CHECK (geoid ~ '^[0-9]{11}$'),
     pm25 DOUBLE PRECISION,

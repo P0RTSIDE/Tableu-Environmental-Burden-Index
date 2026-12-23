@@ -6,12 +6,13 @@ Central question: which California communities bear the most environmental burde
 
 ## Current status
 
-The pipeline loads 2020 tract boundaries, National Risk Index hazards, ACS demographics, PLACES health estimates, TRI proximity measures, tract PM2.5 and ozone values, and 2025 fire detections and smoke days. It then computes statewide burden scores and writes Tableau CSV and GeoJSON files. Phase 1 layers, scoring, validation, Phase 2 air quality, fire and smoke, and the CalEnviroScreen benchmark are in place.
+The pipeline loads 2020 tract boundaries, National Risk Index hazards, ACS demographics, PLACES health estimates, TRI proximity measures, tract PM2.5 and ozone values, and 2025 fire detections and smoke days. It then computes statewide burden scores and writes Tableau CSV and GeoJSON files. Phase 1 layers, scoring, validation, Phase 2 air quality, fire and smoke, and the CalEnviroScreen benchmark are in place. The `dashboard/` app shows the same tract scores on an interactive map with asthma, demographic, and tract-table views.
 
 ## Requirements
 
 - Docker with Compose
 - Python 3.11 or later
+- Node.js 20 or later, for the dashboard
 - GDAL, GEOS, and PROJ for reading Census shapefiles
 - A Census Bureau API key, stored in `.env` as `CENSUS_API_KEY`, for Census Data API queries. The ACS load uses the table-based summary files, which do not require a key.
 
@@ -32,9 +33,18 @@ make aq
 make fire
 make scores
 make export
+make dashboard
 ```
 
-`make all` starts the database, recreates the schema, installs Python packages, loads each source layer, computes scores, and writes the Tableau exports.
+`make all` starts the database, recreates the schema, installs Python packages, loads each source layer, computes scores, writes the Tableau exports, and copies those files into the dashboard data folder.
+
+To open the dashboard after the exports exist:
+
+```bash
+cd dashboard
+npm install
+npm run dev -- --hostname 127.0.0.1 --port 43147
+```
 
 PostgreSQL listens on port 55432 by default. The schema stores 2020 census tract geometries in EPSG:4326 and keeps a second copy in EPSG:3310 for distance and area. `GEOID` is an 11-character text key.
 
@@ -180,7 +190,7 @@ CalEnviroScreen 5.0 is the California benchmark. It uses 2020 census tracts. The
 
 Fields kept: `tract`, `ACS2024Pop`, `CIscore`, `CIscoreP`. The CSV stores `tract` as a 10-digit number. The load restores the leading zero and stores an 11-character `GEOID`.
 
-The file contains 9,106 tract rows. All 9,106 match a 2020 `GEOID`. `CIscore` and `CIscoreP` are blank for 73 rows. Those blanks are stored as null.
+The file contains 9,106 tract rows. All 9,106 match a 2020 `GEOID`. `CIscore` and `CIscoreP` are blank for 73 rows. Those blanks are stored as null. The load step checks GEOID format, matches to 2020 tracts, null rates, and score ranges. In this run, 23 of 9,129 tracts from the 2020 file have no CalEnviroScreen row.
 
 ## Validation
 
@@ -215,6 +225,27 @@ Mean PLACES asthma prevalence by burden quintile:
 
 Asthma prevalence is a percent of adults. The quintile comparison is a tract-level association.
 
+Adult-weighted asthma prevalence among scored tracts, using PLACES adult population:
+
+| Quintile | Adult-weighted asthma prevalence |
+| --- | --- |
+| 1 | 9.37 |
+| 2 | 9.44 |
+| 3 | 9.49 |
+| 4 | 9.46 |
+| 5 | 9.59 |
+
+The statewide adult-weighted average among scored tracts is 9.47.
+
+Population-weighted ACS comparisons among scored tracts:
+
+| Group | Average of tract median incomes | Poverty | Hispanic share | Limited English | Renters |
+| --- | --- | --- | --- | --- | --- |
+| Lowest burden | $140,461 | 7.17% | 25.10% | 4.44% | 31.64% |
+| Highest burden | $85,366 | 16.24% | 53.40% | 13.08% | 53.21% |
+
+The income figure is a population-weighted average of tract median incomes. Highest-burden tracts hold 8,603,903 of 39,126,943 people in scored tracts.
+
 ## Fire detections and smoke days
 
 Source: NASA FIRMS VIIRS NOAA-20 yearly detections for the United States, and NOAA Hazard Mapping System smoke polygons. Calendar year 2025 is the latest complete year. These values are stored for review and export. The cumulative burden score uses the hazard, pollution proximity, and vulnerability components.
@@ -248,6 +279,10 @@ FIRMS detections mark the center of a 375 m thermal anomaly pixel. HMS smoke pol
 
 `GEOID` is written as 11-character text. The GeoJSON polygons are simplified in EPSG:4326 with a tolerance of 0.0008 degrees. These files are generated outputs and are not committed.
 
+## Dashboard
+
+`make dashboard` copies the three export files into `dashboard/public/data/`. The dashboard map colors tracts by burden quintile or by a selected component. Clicking a county filters the asthma chart, demographic comparison, and top-tract table. Demographic averages use ACS tract population. Asthma averages use PLACES adult population.
+
 ## Limitations
 
 Tract boundaries are the 2020 legal geography. The National Risk Index uses 2021 TIGER/Line tract boundaries. In this California load, every NRI `GEOID` matched a 2020 tract, and 23 tracts from the 2020 file have no NRI row. ACS 2020-2024 estimates use 2020 Census tract geography, and every ACS row matched a 2020 tract. PLACES 2025 uses 2020 Census tract geography. Every PLACES `GEOID` matched a 2020 tract, and 59 tracts from the 2020 file have no PLACES row. TRI proximity is computed for every 2020 tract from 2025 California facility locations. CalEnviroScreen 5.0 uses 2020 tracts and publishes PM2.5 and ozone for 9,106 of them. Unmatched rows stay flagged. Water-only tracts have no land area and usually have no resident population. They remain in the tract table so joins can show missing indicators and keep the geography. ACS estimates for those tracts are often missing. PLACES does not publish tract estimates where the 2020 Census adult population is under 50. TRI proximity measures a facility location near a tract.
@@ -264,3 +299,4 @@ The source layers use different years: 2020 tract boundaries, December 2025 Nati
 - `data/raw/`: downloaded source files, gitignored
 - `data/processed/`: intermediate files
 - `exports/`: Tableau-ready CSV and GeoJSON
+- `dashboard/`: interactive tract dashboard
