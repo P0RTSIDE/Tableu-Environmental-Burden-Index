@@ -13,7 +13,7 @@ VENV := .venv
 PYTHON := $(VENV)/bin/python
 PIP := $(VENV)/bin/pip
 
-.PHONY: help db-up db-down db-wait schema db-check venv tracts nri acs places all
+.PHONY: help db-up db-down db-wait schema db-check venv tracts nri acs places tri all
 
 help:
 	@echo "Targets:"
@@ -26,7 +26,8 @@ help:
 	@echo "  make nri        Load FEMA National Risk Index tract attributes"
 	@echo "  make acs        Load ACS 5-year tract estimates"
 	@echo "  make places     Load CDC PLACES asthma and COPD estimates"
-	@echo "  make all        Start the database, apply schema, and load tracts, NRI, ACS, and PLACES"
+	@echo "  make tri        Load EPA TRI facilities and tract proximity measures"
+	@echo "  make all        Start the database, apply schema, and load tracts, NRI, ACS, PLACES, and TRI"
 
 db-up:
 	@test -f .env || (echo "Copy .env.example to .env before starting the database." && exit 1)
@@ -83,4 +84,10 @@ places: db-wait
 	$(PSQL) -f sql/05_validate_places.sql
 	$(PYTHON) src/check_places_validation.py
 
-all: db-up schema venv tracts nri acs places
+tri: db-wait
+	@test -x $(PYTHON) || (echo "Create the virtualenv with make venv." && exit 1)
+	$(PYTHON) src/load_tri.py
+	$(PSQL) -f sql/06_validate_tri.sql
+	$(PYTHON) src/check_tri_validation.py
+
+all: db-up schema venv tracts nri acs places tri

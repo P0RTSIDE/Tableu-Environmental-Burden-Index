@@ -6,7 +6,7 @@ Central question: which California communities bear the most environmental burde
 
 ## Current status
 
-The database, schema, 2020 tract and county boundaries, FEMA National Risk Index tract attributes, ACS 5-year tract estimates, and CDC PLACES asthma and COPD estimates are in place. TRI is loaded in a later step.
+The database, schema, 2020 tract and county boundaries, FEMA National Risk Index tract attributes, ACS 5-year tract estimates, CDC PLACES asthma and COPD estimates, and EPA TRI facility proximity measures are in place. Scoring and Tableau exports are later steps.
 
 ## Requirements
 
@@ -26,9 +26,10 @@ make tracts
 make nri
 make acs
 make places
+make tri
 ```
 
-`make all` starts the database, recreates the schema, installs Python packages, and loads the tract boundaries, National Risk Index attributes, ACS estimates, and PLACES estimates.
+`make all` starts the database, recreates the schema, installs Python packages, and loads the tract boundaries, National Risk Index attributes, ACS estimates, PLACES estimates, and TRI proximity measures.
 
 PostgreSQL listens on port 55432 by default. The schema stores 2020 census tract geometries in EPSG:4326 and keeps a second copy in EPSG:3310 for distance and area. `GEOID` is an 11-character text key.
 
@@ -120,6 +121,32 @@ The California extract contains 9,070 PLACES tract rows. All 9,070 match a 2020 
 
 Asthma stays outside the burden score. The later validation step compares asthma prevalence across burden quintiles.
 
+## EPA TRI proximity
+
+Source: EPA Toxics Release Inventory Basic Data File for California, reporting year 2025. The file includes reporting forms processed as of October 21, 2026, and was updated December 14, 2026.
+
+| Source | Vintage | File | Accessed |
+| --- | --- | --- | --- |
+| [TRI Basic Data Files](https://www.epa.gov/toxics-release-inventory-tri-program/tri-basic-data-files-calendar-years-1987-present) | Reporting year 2025 | [California CSV](https://data.epa.gov/efservice/downloads/tri/mv_tri_basic_download/2025_CA/csv) | 2026-12-22 |
+
+Fields kept: `YEAR`, `TRIFD`, `FACILITY NAME`, `STREET ADDRESS`, `CITY`, `COUNTY`, `ST`, `LATITUDE`, `LONGITUDE`, `HORIZONTAL DATUM`, `INDUSTRY SECTOR CODE`, `INDUSTRY SECTOR`, `UNIT OF MEASURE`, `ON-SITE RELEASE TOTAL`, `TOTAL RELEASES`. The downloaded file prefixes each header with a column number. The load strips that prefix before reading the fields.
+
+The California file contains 3,377 chemical rows and 1,065 facilities. All rows are reporting year 2025 and state `CA`. Every facility has one latitude and longitude pair, and every coordinate pair uses `WGS84`. All 1,065 facility points fall inside a 2020 California tract polygon.
+
+Chemical rows are summed to one facility row. `TOTAL RELEASES` is the on-site release total plus the off-site release total. Dioxin and dioxin-like compounds are reported in grams. Those quantities are converted to pounds by dividing by 453.59237. All other chemicals are already in pounds. A release total of 0 is stored as 0. In this load, 204 facilities have a total release of 0 pounds. Form A rows in the basic file store quantities as 0.
+
+Tract proximity uses distance from the 2020 tract polygon to the facility point in EPSG:3310. A facility inside the tract has distance 0. For every 2020 tract, the load stores:
+
+- `facility_count_1km`: facilities within 1 km of the tract polygon
+- `facility_count_5km`: facilities within 5 km of the tract polygon
+- `distance_weighted_releases`: sum of facility total releases in pounds divided by `1 + distance_km`, for facilities within 5 km
+
+A tract with no facility within 5 km receives 0 for all three measures. Zero is a real value. All 9,129 tracts have a TRI proximity row. In this load, 2,135 tracts have at least one facility within 1 km, and 2,371 tracts have no facility within 5 km. Six of those 2,371 tracts are water-only.
+
+The later pollution component will average the statewide percentiles of these three measures. Facility counts and the weighted release score describe proximity to reporting facilities.
+
+The California file covers facilities located in California. Facilities in neighboring states are outside this load.
+
 ## Planned layers
 
 1. 2020 TIGER/Line census tracts and counties
@@ -133,12 +160,12 @@ CalEnviroScreen 5.0 is the planned California benchmark. Asthma stays outside th
 
 ## Limitations
 
-Tract boundaries are the 2020 legal geography. The National Risk Index uses 2021 TIGER/Line tract boundaries. In this California load, every NRI `GEOID` matched a 2020 tract, and 23 tracts from the 2020 file have no NRI row. ACS 2020-2024 estimates use 2020 Census tract geography, and every ACS row matched a 2020 tract. PLACES 2025 uses 2020 Census tract geography. Every PLACES `GEOID` matched a 2020 tract, and 59 tracts from the 2020 file have no PLACES row. Unmatched rows stay flagged. Water-only tracts have no land area and usually have no resident population. They remain in the tract table so later joins can show missing indicators instead of dropping the geography. ACS estimates for those tracts are often missing. PLACES does not publish tract estimates where the 2020 Census adult population is under 50.
+Tract boundaries are the 2020 legal geography. The National Risk Index uses 2021 TIGER/Line tract boundaries. In this California load, every NRI `GEOID` matched a 2020 tract, and 23 tracts from the 2020 file have no NRI row. ACS 2020-2024 estimates use 2020 Census tract geography, and every ACS row matched a 2020 tract. PLACES 2025 uses 2020 Census tract geography. Every PLACES `GEOID` matched a 2020 tract, and 59 tracts from the 2020 file have no PLACES row. TRI proximity is computed for every 2020 tract from 2025 California facility locations. Unmatched rows stay flagged. Water-only tracts have no land area and usually have no resident population. They remain in the tract table so later joins can show missing indicators instead of dropping the geography. ACS estimates for those tracts are often missing. PLACES does not publish tract estimates where the 2020 Census adult population is under 50. TRI proximity measures a facility location near a tract.
 
 ## Repository layout
 
 - `docker-compose.yml`: PostgreSQL with PostGIS
-- `Makefile`: database, tract load, National Risk Index load, ACS load, PLACES load, and later pipeline steps
+- `Makefile`: database, tract load, National Risk Index load, ACS load, PLACES load, TRI load, and later pipeline steps
 - `sql/`: schema, loads, features, scores, and validation
 - `src/`: Python ingestion scripts
 - `config/weights.yaml`: cumulative score weights
