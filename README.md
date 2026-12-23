@@ -6,7 +6,7 @@ Central question: which California communities bear the most environmental burde
 
 ## Current status
 
-The database, schema, and 2020 tract and county boundaries are in place. Phase 1 data layers are loaded in later steps.
+The database, schema, 2020 tract and county boundaries, and FEMA National Risk Index tract attributes are in place. ACS, CDC PLACES, and TRI are loaded in later steps.
 
 ## Requirements
 
@@ -23,9 +23,10 @@ make db-up
 make schema
 make venv
 make tracts
+make nri
 ```
 
-`make all` starts the database, recreates the schema, installs Python packages, and loads the tract boundaries.
+`make all` starts the database, recreates the schema, installs Python packages, and loads the tract boundaries and National Risk Index attributes.
 
 PostgreSQL listens on port 55432 by default. The schema stores 2020 census tract geometries in EPSG:4326 and keeps a second copy in EPSG:3310 for distance and area. `GEOID` is an 11-character text key.
 
@@ -49,6 +50,28 @@ A tract is flagged as water-only when `ALAND` equals 0. Water tracts stay in the
 
 Downloaded source files stay in `data/raw/` and are not committed.
 
+## National Risk Index
+
+Source: FEMA National Risk Index December 2025 v1.20, census tract layer.
+
+| Source | Vintage | Access | Accessed |
+| --- | --- | --- | --- |
+| [National Risk Index Census Tracts](https://fema.maps.arcgis.com/home/item.html?id=9da4eeb936544335a6db0cd7a8448a51) | December 2025 v1.20 | [Feature service query](https://services.arcgis.com/XG15cJAlne2vxtgt/arcgis/rest/services/National_Risk_Index_Census_Tracts/FeatureServer/0/query) | 2026-12-22 |
+
+The OpenFEMA table download on fema.gov returned HTTP 403 from the build environment. The load uses the public FEMA ArcGIS feature service for the same December 2025 v1.20 release. The service is owned by FEMA National Risk Index and published in the FEMA AGOL organization. `NRI_VER` on the California rows is `December 2025`.
+
+Fields kept: `TRACTFIPS`, `NRI_ID`, `POPULATION`, `RISK_SCORE`, `WFIR_RISKS`, `IFLD_RISKS`, `CFLD_RISKS`, `HWAV_RISKS`, `ERQK_RISKS`, `SOVI_SCORE`, `RESL_SCORE`. `TRACTFIPS` is stored as the 11-character `GEOID`. Scores are FEMA national percentile scores from 0 to 100.
+
+FEMA builds this release on 2021 TIGER/Line tract boundaries, except Connecticut. The join to the project tracts is on `GEOID`. An NRI row that matches a 2020 tract is flagged `matched_to_2020_tract`. A 2020 tract with no NRI row stays in `tracts`. Later scoring will mark those tracts `missing_nri`.
+
+The California extract contains 9,106 NRI tract rows. All 9,106 match a 2020 `GEOID`. Of the 9,129 tracts in the 2020 boundary file, 23 have no NRI row: the 22 water-only tracts and San Francisco tract `06075980401`.
+
+`CFLD_RISKS` is null for some California tracts and 0 for others. A score of 0 is stored as 0. A null stays null.
+
+`RISK_SCORE` already combines expected annual loss, social vulnerability, and community resilience. The later hazard component will use the wildfire, inland flood, coastal flood, heat wave, and earthquake scores. Social vulnerability and community resilience stay available for review and stay out of the cumulative burden score.
+
+This product uses the Federal Emergency Management Agency's National Risk Index dataset API or downloadable datasets but is not endorsed by FEMA. The Federal Government or FEMA cannot vouch for the data or analyses derived from these data after the data have been retrieved from the Agency's website(s).
+
 ## Planned layers
 
 1. 2020 TIGER/Line census tracts and counties
@@ -62,12 +85,12 @@ CalEnviroScreen 5.0 is the planned California benchmark. Asthma stays outside th
 
 ## Limitations
 
-Tract boundaries are the 2020 legal geography. Later source layers may use a nearby vintage and will be joined on `GEOID`, with unmatched rows flagged. Water-only tracts have no land area and usually have no resident population. They remain in the tract table so later joins can show missing indicators instead of dropping the geography.
+Tract boundaries are the 2020 legal geography. The National Risk Index uses 2021 TIGER/Line tract boundaries. In this California load, every NRI `GEOID` matched a 2020 tract, and 23 tracts from the 2020 file have no NRI row. Unmatched rows stay flagged. Water-only tracts have no land area and usually have no resident population. They remain in the tract table so later joins can show missing indicators instead of dropping the geography.
 
 ## Repository layout
 
 - `docker-compose.yml`: PostgreSQL with PostGIS
-- `Makefile`: database, tract load, and later pipeline steps
+- `Makefile`: database, tract load, National Risk Index load, and later pipeline steps
 - `sql/`: schema, loads, features, scores, and validation
 - `src/`: Python ingestion scripts
 - `config/weights.yaml`: cumulative score weights

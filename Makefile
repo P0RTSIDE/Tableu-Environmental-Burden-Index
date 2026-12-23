@@ -13,7 +13,7 @@ VENV := .venv
 PYTHON := $(VENV)/bin/python
 PIP := $(VENV)/bin/pip
 
-.PHONY: help db-up db-down db-wait schema db-check venv tracts all
+.PHONY: help db-up db-down db-wait schema db-check venv tracts nri all
 
 help:
 	@echo "Targets:"
@@ -23,7 +23,8 @@ help:
 	@echo "  make db-check   Confirm PostGIS and expected tables"
 	@echo "  make venv       Create the Python environment"
 	@echo "  make tracts     Load 2020 tract and county boundaries"
-	@echo "  make all        Start the database, apply schema, and load tracts"
+	@echo "  make nri        Load FEMA National Risk Index tract attributes"
+	@echo "  make all        Start the database, apply schema, and load tracts and NRI"
 
 db-up:
 	@test -f .env || (echo "Copy .env.example to .env before starting the database." && exit 1)
@@ -62,4 +63,10 @@ tracts: db-wait
 	$(PSQL) -f sql/02_validate_tracts.sql
 	$(PYTHON) src/check_tract_validation.py
 
-all: db-up schema venv tracts
+nri: db-wait
+	@test -x $(PYTHON) || (echo "Create the virtualenv with make venv." && exit 1)
+	$(PYTHON) src/load_nri.py
+	$(PSQL) -f sql/03_validate_nri.sql
+	$(PYTHON) src/check_nri_validation.py
+
+all: db-up schema venv tracts nri
