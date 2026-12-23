@@ -93,7 +93,7 @@ Source: 2020-2024 ACS 5-year estimates, released January 29, 2026. Census tracts
 The Census Data API requires a key for data queries. This load uses the official table-based summary files. Tract rows are summary level 140 with state FIPS 06. `TL_GEO_ID` is stored as the 11-character `GEOID`.
 
 Tables and fields:
-- `B01003`: total population
+- `B01003`: total population, also exported for population-weighted averages
 - `B19013`: median household income and margin of error
 - `B17001`: poverty universe and count below poverty
 - `B03002`: Hispanic or Latino origin by race, stored as shares for review
@@ -118,7 +118,7 @@ Source: PLACES 2025 release, December 2025. Current asthma and COPD estimates us
 | --- | --- | --- | --- |
 | [PLACES census tract GIS-friendly file, 2025 release](https://data.cdc.gov/500-Cities-Places/PLACES-Census-Tract-Data-GIS-Friendly-Format-2025-/yjkw-uj5s) | December 2025 release | [CSV export](https://data.cdc.gov/api/v3/views/yjkw-uj5s/export.csv?accessType=DOWNLOAD) | 2026-12-22 |
 
-Fields kept: `TractFIPS`, `CountyName`, `TotalPopulation`, `TotalPop18plus`, `CASTHMA_CrudePrev`, `CASTHMA_Crude95CI`, `COPD_CrudePrev`, `COPD_Crude95CI`. `TractFIPS` is stored as the 11-character `GEOID`. Crude prevalence is a percent of adults. Confidence intervals stay as the published text.
+Fields kept: `TractFIPS`, `CountyName`, `TotalPopulation`, `TotalPop18plus`, `CASTHMA_CrudePrev`, `CASTHMA_Crude95CI`, `COPD_CrudePrev`, `COPD_Crude95CI`. `TractFIPS` is stored as the 11-character `GEOID`. `TotalPop18plus` is stored as `adult_population` and exported for asthma averages. Crude prevalence is a percent of adults. Confidence intervals stay as the published text.
 
 `CASTHMA_CrudePrev` is the model-based crude prevalence of current asthma among adults. `COPD_CrudePrev` is the model-based crude prevalence of chronic obstructive pulmonary disease among adults. These are modeled tract estimates.
 
@@ -242,7 +242,7 @@ FIRMS detections mark the center of a 375 m thermal anomaly pixel. HMS smoke pol
 
 `make export` writes three files to `exports/`:
 
-- `tract_burden.csv`: one row per 2020 tract, with raw indicators, component percentiles, cumulative score, quintile, flags, asthma, CalEnviroScreen values, PM2.5, ozone, 2025 fire detections, and 2025 smoke days
+- `tract_burden.csv`: one row per 2020 tract, with raw indicators, ACS total population, PLACES adult population, component percentiles, cumulative score, quintile, flags, asthma, CalEnviroScreen values, PM2.5, ozone, 2025 fire detections, and 2025 smoke days
 - `tract_boundaries.geojson`: simplified 2020 tract polygons joined to the score fields, PM2.5, ozone, fire detections, and smoke days on `GEOID`
 - `tri_facilities.csv`: California TRI facilities with coordinates and total releases in pounds
 

@@ -42,6 +42,8 @@ def export_tableau() -> None:
             f.earthquake_risk_score,
             f.social_vulnerability_score,
             f.community_resilience_score,
+            f.total_population,
+            f.adult_population,
             f.median_household_income,
             f.poverty_rate,
             f.hispanic_share,
@@ -108,6 +110,11 @@ def export_tableau() -> None:
         raise RuntimeError(f"Expected 9129 tract export rows, found {len(burden)}")
     if burden["detection_count"].isna().any() or burden["smoke_days"].isna().any():
         raise RuntimeError("Fire and smoke export fields are missing for one or more tracts")
+    scored = burden["scored"].astype(bool)
+    if burden.loc[scored, "total_population"].isna().any():
+        raise RuntimeError("A scored tract is missing ACS total population")
+    if burden.loc[scored, "adult_population"].isna().any():
+        raise RuntimeError("A scored tract is missing PLACES adult population")
     burden["geoid"] = burden["geoid"].astype(str).str.zfill(11)
     burden_path = EXPORT_DIR / "tract_burden.csv"
     facilities_path = EXPORT_DIR / "tri_facilities.csv"

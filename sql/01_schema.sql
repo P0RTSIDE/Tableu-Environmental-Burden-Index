@@ -147,6 +147,8 @@ CREATE TABLE tract_features (
     earthquake_risk_score DOUBLE PRECISION,
     social_vulnerability_score DOUBLE PRECISION,
     community_resilience_score DOUBLE PRECISION,
+    total_population INTEGER,
+    adult_population INTEGER,
     median_household_income DOUBLE PRECISION,
     poverty_rate DOUBLE PRECISION,
     hispanic_share DOUBLE PRECISION,
