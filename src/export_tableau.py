@@ -69,10 +69,13 @@ def export_tableau() -> None:
             s.data_quality,
             s.scored,
             c.ces_score,
-            c.ces_percentile
+            c.ces_percentile,
+            a.pm25,
+            a.ozone
         FROM tract_features f
         JOIN tract_scores s ON s.geoid = f.geoid
         LEFT JOIN ces_benchmark c ON c.geoid = f.geoid
+        LEFT JOIN aq_tract a ON a.geoid = f.geoid
         ORDER BY f.geoid
         """,
         db,
@@ -119,9 +122,12 @@ def export_tableau() -> None:
             s.asthma_prevalence,
             s.data_quality,
             s.scored,
+            a.pm25,
+            a.ozone,
             ST_SimplifyPreserveTopology(t.geom_4326, {SIMPLIFY_TOLERANCE}) AS geom
         FROM tracts t
         JOIN tract_scores s ON s.geoid = t.geoid
+        LEFT JOIN aq_tract a ON a.geoid = t.geoid
         ORDER BY t.geoid
         """,
         db,

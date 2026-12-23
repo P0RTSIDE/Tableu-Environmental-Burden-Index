@@ -13,7 +13,7 @@ VENV := .venv
 PYTHON := $(VENV)/bin/python
 PIP := $(VENV)/bin/pip
 
-.PHONY: help db-up db-down db-wait schema db-check venv tracts nri acs places tri ces scores export all
+.PHONY: help db-up db-down db-wait schema db-check venv tracts nri acs places tri ces aq scores export all
 
 help:
 	@echo "Targets:"
@@ -28,6 +28,7 @@ help:
 	@echo "  make places     Load CDC PLACES asthma and COPD estimates"
 	@echo "  make tri        Load EPA TRI facilities and tract proximity measures"
 	@echo "  make ces        Load CalEnviroScreen 5.0 benchmark scores"
+	@echo "  make aq         Load tract PM2.5 and ozone values"
 	@echo "  make scores     Build features, percentiles, and cumulative scores"
 	@echo "  make export     Write Tableau CSV and GeoJSON files"
 	@echo "  make all        Rebuild the database, scores, and Tableau exports"
@@ -97,6 +98,12 @@ ces: db-wait
 	@test -x $(PYTHON) || (echo "Create the virtualenv with make venv." && exit 1)
 	$(PYTHON) src/load_ces.py
 
+aq: db-wait
+	@test -x $(PYTHON) || (echo "Create the virtualenv with make venv." && exit 1)
+	$(PYTHON) src/load_aq.py
+	$(PSQL) -f sql/10_validate_aq.sql
+	$(PYTHON) src/check_aq_validation.py
+
 scores: db-wait
 	@test -x $(PYTHON) || (echo "Create the virtualenv with make venv." && exit 1)
 	$(PYTHON) src/run_scores.py
@@ -107,4 +114,4 @@ export: db-wait
 	@test -x $(PYTHON) || (echo "Create the virtualenv with make venv." && exit 1)
 	$(PYTHON) src/export_tableau.py
 
-all: db-up schema venv tracts nri acs places tri ces scores export
+all: db-up schema venv tracts nri acs places tri ces aq scores export

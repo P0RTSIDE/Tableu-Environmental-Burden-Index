@@ -6,7 +6,7 @@ Central question: which California communities bear the most environmental burde
 
 ## Current status
 
-The pipeline loads 2020 tract boundaries, National Risk Index hazards, ACS demographics, PLACES health estimates, and TRI proximity measures. It then computes statewide burden scores and writes Tableau CSV and GeoJSON files.
+The pipeline loads 2020 tract boundaries, National Risk Index hazards, ACS demographics, PLACES health estimates, TRI proximity measures, and tract PM2.5 and ozone values. It then computes statewide burden scores and writes Tableau CSV and GeoJSON files.
 
 ## Requirements
 
@@ -28,6 +28,7 @@ make acs
 make places
 make tri
 make ces
+make aq
 make scores
 make export
 ```
@@ -186,6 +187,21 @@ The score step checks tract counts, score ranges, quintiles, null rates, and fla
 
 Spearman correlation between the cumulative burden score and CalEnviroScreen 5.0 percentile is 0.6140 across 9,005 tracts that have both values.
 
+## PM2.5 and ozone
+
+Source: CalEnviroScreen 5.0 tract indicators, published from California Air Resources Board air quality estimates. These values are stored for review and export. The cumulative burden score uses the hazard, pollution proximity, and vulnerability components.
+
+| Source | Vintage | File | Accessed |
+| --- | --- | --- | --- |
+| [CalEnviroScreen 5.0 CSV](https://data.ca.gov/dataset/calenviroscreen-5-0) | PM2.5 and ozone, 2022-2024; 2020 census tracts | [calenviroscreen50_070126.csv](https://data.ca.gov/dataset/72b28c84-ceac-4886-9f71-d422470d2223/resource/c4e277e0-cf23-4a8f-b07e-c8544c5d3d2b/download/calenviroscreen50_070126.csv) | 2026-12-22 |
+| [CalEnviroScreen 5.0 technical report](https://oehha.ca.gov/sites/default/files/media/2026-06/calenviroscreen50reportf2026.pdf) | July 2026 | Indicator definitions | 2026-12-22 |
+
+Fields kept: `tract`, `pm`, `ozone`. `pm` is stored as `pm25`. `ozone` is stored as `ozone`.
+
+`pm` is the annual mean concentration of PM2.5 in micrograms per cubic meter for 2022 to 2024. Days where wildfire smoke was detected by satellite anywhere in the state are excluded before the three-year average. `ozone` is the mean of summer months, May to October, of the daily maximum 8-hour ozone concentration in parts per million, averaged over 2022 to 2024.
+
+The file contains 9,106 tract rows. All 9,106 match a 2020 `GEOID`. PM2.5 and ozone are present on every loaded row. PM2.5 ranges from 3.568 to 14.594 micrograms per cubic meter. Ozone ranges from 0.0252 to 0.0719 parts per million. Of the 9,129 tracts in the 2020 boundary file, 23 have no air quality row: the 22 water-only tracts and San Francisco tract `06075980401`. Those tracts stay in `tracts`.
+
 Mean PLACES asthma prevalence by burden quintile:
 
 | Quintile | Tracts with asthma | Mean asthma prevalence |
@@ -202,17 +218,17 @@ Asthma prevalence is a percent of adults. The quintile comparison is a tract-lev
 
 `make export` writes three files to `exports/`:
 
-- `tract_burden.csv`: one row per 2020 tract, with raw indicators, component percentiles, cumulative score, quintile, flags, asthma, and CalEnviroScreen values
-- `tract_boundaries.geojson`: simplified 2020 tract polygons joined to the score fields on `GEOID`
+- `tract_burden.csv`: one row per 2020 tract, with raw indicators, component percentiles, cumulative score, quintile, flags, asthma, CalEnviroScreen values, PM2.5, and ozone
+- `tract_boundaries.geojson`: simplified 2020 tract polygons joined to the score fields, PM2.5, and ozone on `GEOID`
 - `tri_facilities.csv`: California TRI facilities with coordinates and total releases in pounds
 
 `GEOID` is written as 11-character text. The GeoJSON polygons are simplified in EPSG:4326 with a tolerance of 0.0008 degrees. These files are generated outputs and are not committed.
 
 ## Limitations
 
-Tract boundaries are the 2020 legal geography. The National Risk Index uses 2021 TIGER/Line tract boundaries. In this California load, every NRI `GEOID` matched a 2020 tract, and 23 tracts from the 2020 file have no NRI row. ACS 2020-2024 estimates use 2020 Census tract geography, and every ACS row matched a 2020 tract. PLACES 2025 uses 2020 Census tract geography. Every PLACES `GEOID` matched a 2020 tract, and 59 tracts from the 2020 file have no PLACES row. TRI proximity is computed for every 2020 tract from 2025 California facility locations. CalEnviroScreen 5.0 uses 2020 tracts and scores 9,106 of them. Unmatched rows stay flagged. Water-only tracts have no land area and usually have no resident population. They remain in the tract table so later joins can show missing indicators instead of dropping the geography. ACS estimates for those tracts are often missing. PLACES does not publish tract estimates where the 2020 Census adult population is under 50. TRI proximity measures a facility location near a tract.
+Tract boundaries are the 2020 legal geography. The National Risk Index uses 2021 TIGER/Line tract boundaries. In this California load, every NRI `GEOID` matched a 2020 tract, and 23 tracts from the 2020 file have no NRI row. ACS 2020-2024 estimates use 2020 Census tract geography, and every ACS row matched a 2020 tract. PLACES 2025 uses 2020 Census tract geography. Every PLACES `GEOID` matched a 2020 tract, and 59 tracts from the 2020 file have no PLACES row. TRI proximity is computed for every 2020 tract from 2025 California facility locations. CalEnviroScreen 5.0 uses 2020 tracts and publishes PM2.5 and ozone for 9,106 of them. Unmatched rows stay flagged. Water-only tracts have no land area and usually have no resident population. They remain in the tract table so later joins can show missing indicators instead of dropping the geography. ACS estimates for those tracts are often missing. PLACES does not publish tract estimates where the 2020 Census adult population is under 50. TRI proximity measures a facility location near a tract.
 
-The source layers use different years: 2020 tract boundaries, December 2025 National Risk Index, 2020-2024 ACS, December 2025 PLACES with 2023 BRFSS, and 2025 TRI. A tract score describes the tract as a whole. The asthma comparison and the CalEnviroScreen correlation are associations at the tract level.
+The source layers use different years: 2020 tract boundaries, December 2025 National Risk Index, 2020-2024 ACS, December 2025 PLACES with 2023 BRFSS, 2025 TRI, and 2022-2024 PM2.5 and ozone. A tract score describes the tract as a whole. The asthma comparison and the CalEnviroScreen correlation are associations at the tract level.
 
 ## Repository layout
 
