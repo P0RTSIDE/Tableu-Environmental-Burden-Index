@@ -13,7 +13,7 @@ VENV := .venv
 PYTHON := $(VENV)/bin/python
 PIP := $(VENV)/bin/pip
 
-.PHONY: help db-up db-down db-wait schema db-check venv tracts nri acs places tri ces aq scores export all
+.PHONY: help db-up db-down db-wait schema db-check venv tracts nri acs places tri ces aq fire scores export all
 
 help:
 	@echo "Targets:"
@@ -29,6 +29,7 @@ help:
 	@echo "  make tri        Load EPA TRI facilities and tract proximity measures"
 	@echo "  make ces        Load CalEnviroScreen 5.0 benchmark scores"
 	@echo "  make aq         Load tract PM2.5 and ozone values"
+	@echo "  make fire       Load 2025 fire detections and smoke days"
 	@echo "  make scores     Build features, percentiles, and cumulative scores"
 	@echo "  make export     Write Tableau CSV and GeoJSON files"
 	@echo "  make all        Rebuild the database, scores, and Tableau exports"
@@ -104,6 +105,12 @@ aq: db-wait
 	$(PSQL) -f sql/10_validate_aq.sql
 	$(PYTHON) src/check_aq_validation.py
 
+fire: db-wait
+	@test -x $(PYTHON) || (echo "Create the virtualenv with make venv." && exit 1)
+	$(PYTHON) src/load_fire.py
+	$(PSQL) -f sql/11_validate_fire.sql
+	$(PYTHON) src/check_fire_validation.py
+
 scores: db-wait
 	@test -x $(PYTHON) || (echo "Create the virtualenv with make venv." && exit 1)
 	$(PYTHON) src/run_scores.py
@@ -114,4 +121,4 @@ export: db-wait
 	@test -x $(PYTHON) || (echo "Create the virtualenv with make venv." && exit 1)
 	$(PYTHON) src/export_tableau.py
 
-all: db-up schema venv tracts nri acs places tri ces aq scores export
+all: db-up schema venv tracts nri acs places tri ces aq fire scores export

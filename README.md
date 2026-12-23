@@ -6,7 +6,7 @@ Central question: which California communities bear the most environmental burde
 
 ## Current status
 
-The pipeline loads 2020 tract boundaries, National Risk Index hazards, ACS demographics, PLACES health estimates, TRI proximity measures, and tract PM2.5 and ozone values. It then computes statewide burden scores and writes Tableau CSV and GeoJSON files.
+The pipeline loads 2020 tract boundaries, National Risk Index hazards, ACS demographics, PLACES health estimates, TRI proximity measures, tract PM2.5 and ozone values, and 2025 fire detections and smoke days. It then computes statewide burden scores and writes Tableau CSV and GeoJSON files. Phase 1 layers, scoring, validation, Phase 2 air quality, fire and smoke, and the CalEnviroScreen benchmark are in place.
 
 ## Requirements
 
@@ -29,6 +29,7 @@ make places
 make tri
 make ces
 make aq
+make fire
 make scores
 make export
 ```
@@ -69,13 +70,13 @@ The OpenFEMA table download on fema.gov returned HTTP 403 from the build environ
 
 Fields kept: `TRACTFIPS`, `NRI_ID`, `POPULATION`, `RISK_SCORE`, `WFIR_RISKS`, `IFLD_RISKS`, `CFLD_RISKS`, `HWAV_RISKS`, `ERQK_RISKS`, `SOVI_SCORE`, `RESL_SCORE`. `TRACTFIPS` is stored as the 11-character `GEOID`. Scores are FEMA national percentile scores from 0 to 100.
 
-FEMA builds this release on 2021 TIGER/Line tract boundaries, except Connecticut. The join to the project tracts is on `GEOID`. An NRI row that matches a 2020 tract is flagged `matched_to_2020_tract`. A 2020 tract with no NRI row stays in `tracts`. Later scoring will mark those tracts `missing_nri`.
+FEMA builds this release on 2021 TIGER/Line tract boundaries, except Connecticut. The join to the project tracts is on `GEOID`. An NRI row that matches a 2020 tract is flagged `matched_to_2020_tract`. A 2020 tract with no NRI row stays in `tracts`. Scoring marks those tracts `missing_nri`.
 
 The California extract contains 9,106 NRI tract rows. All 9,106 match a 2020 `GEOID`. Of the 9,129 tracts in the 2020 boundary file, 23 have no NRI row: the 22 water-only tracts and San Francisco tract `06075980401`.
 
 `CFLD_RISKS` is null for some California tracts and 0 for others. A score of 0 is stored as 0. A null stays null.
 
-`RISK_SCORE` already combines expected annual loss, social vulnerability, and community resilience. The later hazard component will use the wildfire, inland flood, coastal flood, heat wave, and earthquake scores. Social vulnerability and community resilience stay available for review and stay out of the cumulative burden score.
+`RISK_SCORE` already combines expected annual loss, social vulnerability, and community resilience. The hazard component uses the wildfire, inland flood, coastal flood, heat wave, and earthquake scores. Social vulnerability and community resilience stay available for review and stay out of the cumulative burden score.
 
 This product uses the Federal Emergency Management Agency's National Risk Index dataset API or downloadable datasets but is not endorsed by FEMA. The Federal Government or FEMA cannot vouch for the data or analyses derived from these data after the data have been retrieved from the Agency's website(s).
 
@@ -107,7 +108,7 @@ A median household income of `250001` means the median falls in the open-ended i
 
 The California extract contains 9,129 ACS tract rows. All 9,129 match a 2020 `GEOID`. Null counts after jam values were cleared: median income 122, poverty rate 73, limited English share 81, renter share 81, age 65 and over share 48, households with no vehicle share 81. All 22 water-only tracts have a null median income and a null poverty rate.
 
-Race and ethnicity shares stay in `acs_tract` for review. The later vulnerability component uses poverty, limited English, renter occupancy, age 65 and over, and households with no vehicle. Median household income stays available for review.
+Race and ethnicity shares stay in `acs_tract` for review. The vulnerability component uses poverty, limited English, renter occupancy, age 65 and over, households with no vehicle, and median household income.
 
 ## CDC PLACES
 
@@ -121,9 +122,9 @@ Fields kept: `TractFIPS`, `CountyName`, `TotalPopulation`, `TotalPop18plus`, `CA
 
 `CASTHMA_CrudePrev` is the model-based crude prevalence of current asthma among adults. `COPD_CrudePrev` is the model-based crude prevalence of chronic obstructive pulmonary disease among adults. These are modeled tract estimates.
 
-The California extract contains 9,070 PLACES tract rows. All 9,070 match a 2020 `GEOID`. Asthma and COPD prevalence are present on every loaded row. Adult population on the loaded rows ranges from 56 upward. Of the 9,129 tracts in the 2020 boundary file, 59 have no PLACES row: the 22 water-only tracts and 37 land tracts. Those tracts stay in `tracts`. Later scoring will mark them `missing_places`.
+The California extract contains 9,070 PLACES tract rows. All 9,070 match a 2020 `GEOID`. Asthma and COPD prevalence are present on every loaded row. Adult population on the loaded rows ranges from 56 upward. Of the 9,129 tracts in the 2020 boundary file, 59 have no PLACES row: the 22 water-only tracts and 37 land tracts. Those tracts stay in `tracts`. Scoring marks them `missing_places`.
 
-Asthma stays outside the burden score. The later validation step compares asthma prevalence across burden quintiles.
+Asthma stays outside the burden score. The validation step compares asthma prevalence across burden quintiles.
 
 ## EPA TRI proximity
 
@@ -147,7 +148,7 @@ Tract proximity uses distance from the 2020 tract polygon to the facility point 
 
 A tract with no facility within 5 km receives 0 for all three measures. Zero is a real value. All 9,129 tracts have a TRI proximity row. In this load, 2,135 tracts have at least one facility within 1 km, and 2,371 tracts have no facility within 5 km. Six of those 2,371 tracts are water-only.
 
-The later pollution component will average the statewide percentiles of these three measures. Facility counts and the weighted release score describe proximity to reporting facilities.
+The pollution component averages the statewide percentiles of these three measures. Facility counts and the weighted release score describe proximity to reporting facilities.
 
 The California file covers facilities located in California. Facilities in neighboring states are outside this load.
 
@@ -214,21 +215,44 @@ Mean PLACES asthma prevalence by burden quintile:
 
 Asthma prevalence is a percent of adults. The quintile comparison is a tract-level association.
 
+## Fire detections and smoke days
+
+Source: NASA FIRMS VIIRS NOAA-20 yearly detections for the United States, and NOAA Hazard Mapping System smoke polygons. Calendar year 2025 is the latest complete year. These values are stored for review and export. The cumulative burden score uses the hazard, pollution proximity, and vulnerability components.
+
+| Source | Vintage | File | Accessed |
+| --- | --- | --- | --- |
+| [FIRMS VIIRS NOAA-20 yearly country file](https://firms.modaps.eosdis.nasa.gov/data/country/viirs-jpss1/2025/viirs-jpss1_2025_United_States.csv) | 2025, Collection 2 standard processing | `viirs-jpss1_2025_United_States.csv` | 2026-12-22 |
+| [FIRMS VIIRS fire hotspot attributes](https://firms.modaps.eosdis.nasa.gov/descriptions/FIRMS_VIIRS_Firehotspots.html) | Attribute definitions | Satellite, confidence, version, and type | 2026-12-22 |
+| [NOAA HMS smoke polygon annual bundle](https://satepsanone.nesdis.noaa.gov/pub/FIRE/web/HMS/Smoke_Polygons/Shapefile/Annual_Bundles/hms_smoke2025.zip) | Calendar year 2025 | `hms_smoke2025.zip` | 2026-12-22 |
+| [NOAA Hazard Mapping System](https://www.ospo.noaa.gov/products/land/hms.html) | Smoke polygon fields | `Satellite`, `Start`, `End`, `Density` | 2026-12-22 |
+
+FIRMS fields used: `latitude`, `longitude`, `acq_date`, `satellite`, `confidence`, `version`, `type`. Every row in the 2025 United States file is satellite `N20` and version `2`. `type` 0 is a presumed vegetation fire. Confidence `n` is nominal and `h` is high. The load keeps type 0 detections with nominal or high confidence. Low confidence detections, volcanoes, static land sources, and offshore detections stay out of the tract count.
+
+A detection is assigned to a 2020 tract when the pixel center intersects the tract polygon. Each detection is counted once. `detection_count` is the number of kept detections in the tract during 2025.
+
+HMS fields used: `Satellite`, `Start`, `End`, `Density`. `Start` is a UTC timestamp in `YYYYDDD HHMM` form. The smoke date is the calendar date of that Julian day. Density values in the 2025 file are `Light`, `Medium`, and `Heavy`. A smoke day is a 2025 date on which any of those polygons intersects the tract. Several polygons on the same date count as one smoke day.
+
+Every 2020 tract has a 2025 row. A count of 0 is stored as 0.
+
+The FIRMS file contains 485,403 United States detections. After the type and confidence filters, 368,642 detections remain. Of those, 29,354 fall inside a 2020 California tract. The HMS bundle contains 24,238 smoke polygons. Seven invalid geometries were repaired before the tract intersection. In this load, 891 tracts have at least one detection. Detection counts range from 0 to 5,203. All 9,129 tracts have at least one smoke day. Smoke days range from 26 to 85. The highest detection counts fall in large tracts in Fresno, Siskiyou, San Luis Obispo, Santa Barbara, and Shasta counties, which matches the counties of the largest 2025 California fires.
+
+FIRMS detections mark the center of a 375 m thermal anomaly pixel. HMS smoke polygons show smoke visible to satellite analysts. Smoke can sit above the surface.
+
 ## Tableau exports
 
 `make export` writes three files to `exports/`:
 
-- `tract_burden.csv`: one row per 2020 tract, with raw indicators, component percentiles, cumulative score, quintile, flags, asthma, CalEnviroScreen values, PM2.5, and ozone
-- `tract_boundaries.geojson`: simplified 2020 tract polygons joined to the score fields, PM2.5, and ozone on `GEOID`
+- `tract_burden.csv`: one row per 2020 tract, with raw indicators, component percentiles, cumulative score, quintile, flags, asthma, CalEnviroScreen values, PM2.5, ozone, 2025 fire detections, and 2025 smoke days
+- `tract_boundaries.geojson`: simplified 2020 tract polygons joined to the score fields, PM2.5, ozone, fire detections, and smoke days on `GEOID`
 - `tri_facilities.csv`: California TRI facilities with coordinates and total releases in pounds
 
 `GEOID` is written as 11-character text. The GeoJSON polygons are simplified in EPSG:4326 with a tolerance of 0.0008 degrees. These files are generated outputs and are not committed.
 
 ## Limitations
 
-Tract boundaries are the 2020 legal geography. The National Risk Index uses 2021 TIGER/Line tract boundaries. In this California load, every NRI `GEOID` matched a 2020 tract, and 23 tracts from the 2020 file have no NRI row. ACS 2020-2024 estimates use 2020 Census tract geography, and every ACS row matched a 2020 tract. PLACES 2025 uses 2020 Census tract geography. Every PLACES `GEOID` matched a 2020 tract, and 59 tracts from the 2020 file have no PLACES row. TRI proximity is computed for every 2020 tract from 2025 California facility locations. CalEnviroScreen 5.0 uses 2020 tracts and publishes PM2.5 and ozone for 9,106 of them. Unmatched rows stay flagged. Water-only tracts have no land area and usually have no resident population. They remain in the tract table so later joins can show missing indicators instead of dropping the geography. ACS estimates for those tracts are often missing. PLACES does not publish tract estimates where the 2020 Census adult population is under 50. TRI proximity measures a facility location near a tract.
+Tract boundaries are the 2020 legal geography. The National Risk Index uses 2021 TIGER/Line tract boundaries. In this California load, every NRI `GEOID` matched a 2020 tract, and 23 tracts from the 2020 file have no NRI row. ACS 2020-2024 estimates use 2020 Census tract geography, and every ACS row matched a 2020 tract. PLACES 2025 uses 2020 Census tract geography. Every PLACES `GEOID` matched a 2020 tract, and 59 tracts from the 2020 file have no PLACES row. TRI proximity is computed for every 2020 tract from 2025 California facility locations. CalEnviroScreen 5.0 uses 2020 tracts and publishes PM2.5 and ozone for 9,106 of them. Unmatched rows stay flagged. Water-only tracts have no land area and usually have no resident population. They remain in the tract table so joins can show missing indicators and keep the geography. ACS estimates for those tracts are often missing. PLACES does not publish tract estimates where the 2020 Census adult population is under 50. TRI proximity measures a facility location near a tract.
 
-The source layers use different years: 2020 tract boundaries, December 2025 National Risk Index, 2020-2024 ACS, December 2025 PLACES with 2023 BRFSS, 2025 TRI, and 2022-2024 PM2.5 and ozone. A tract score describes the tract as a whole. The asthma comparison and the CalEnviroScreen correlation are associations at the tract level.
+The source layers use different years: 2020 tract boundaries, December 2025 National Risk Index, 2020-2024 ACS, December 2025 PLACES with 2023 BRFSS, 2025 TRI, 2022-2024 PM2.5 and ozone, and 2025 fire detections and smoke days. A tract score describes the tract as a whole. People who live in the same tract can have different exposures and health outcomes from the tract average. TRI proximity measures how close reporting facilities are to the tract. The asthma comparison and the CalEnviroScreen correlation are tract-level associations. Those associations describe how tract values move together. FIRMS counts thermal anomaly pixels. HMS smoke days count dates when a mapped smoke polygon covered the tract.
 
 ## Repository layout
 

@@ -71,11 +71,15 @@ def export_tableau() -> None:
             c.ces_score,
             c.ces_percentile,
             a.pm25,
-            a.ozone
+            a.ozone,
+            fire.year AS fire_year,
+            fire.detection_count,
+            fire.smoke_days
         FROM tract_features f
         JOIN tract_scores s ON s.geoid = f.geoid
         LEFT JOIN ces_benchmark c ON c.geoid = f.geoid
         LEFT JOIN aq_tract a ON a.geoid = f.geoid
+        LEFT JOIN fire_tract_year fire ON fire.geoid = f.geoid AND fire.year = 2025
         ORDER BY f.geoid
         """,
         db,
@@ -102,6 +106,8 @@ def export_tableau() -> None:
 
     if len(burden) != 9129:
         raise RuntimeError(f"Expected 9129 tract export rows, found {len(burden)}")
+    if burden["detection_count"].isna().any() or burden["smoke_days"].isna().any():
+        raise RuntimeError("Fire and smoke export fields are missing for one or more tracts")
     burden["geoid"] = burden["geoid"].astype(str).str.zfill(11)
     burden_path = EXPORT_DIR / "tract_burden.csv"
     facilities_path = EXPORT_DIR / "tri_facilities.csv"
@@ -124,10 +130,14 @@ def export_tableau() -> None:
             s.scored,
             a.pm25,
             a.ozone,
+            fire.year AS fire_year,
+            fire.detection_count,
+            fire.smoke_days,
             ST_SimplifyPreserveTopology(t.geom_4326, {SIMPLIFY_TOLERANCE}) AS geom
         FROM tracts t
         JOIN tract_scores s ON s.geoid = t.geoid
         LEFT JOIN aq_tract a ON a.geoid = t.geoid
+        LEFT JOIN fire_tract_year fire ON fire.geoid = t.geoid AND fire.year = 2025
         ORDER BY t.geoid
         """,
         db,

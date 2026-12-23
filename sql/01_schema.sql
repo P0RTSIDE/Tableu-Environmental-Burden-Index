@@ -229,6 +229,6 @@ COMMENT ON TABLE tri_facility IS 'California TRI facilities with releases conver
 COMMENT ON TABLE tri_tract IS 'TRI counts and distance-weighted releases for every 2020 tract.';
 COMMENT ON TABLE tract_features IS 'Joined raw indicators. Every 2020 tract is kept.';
 COMMENT ON TABLE tract_scores IS 'Percentile components, cumulative score, quintile, and data_quality flags.';
-COMMENT ON TABLE aq_tract IS 'Phase 2 air quality placeholder.';
-COMMENT ON TABLE fire_tract_year IS 'Phase 2 wildfire smoke or fire detection placeholder.';
+COMMENT ON TABLE aq_tract IS 'Tract PM2.5 and ozone values from CalEnviroScreen 5.0.';
+COMMENT ON TABLE fire_tract_year IS 'Yearly FIRMS vegetation fire detections and HMS smoke days for each 2020 tract.';
 COMMENT ON TABLE ces_benchmark IS 'CalEnviroScreen benchmark scores for validation.';
