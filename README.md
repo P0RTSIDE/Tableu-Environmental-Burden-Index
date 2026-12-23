@@ -6,7 +6,7 @@ Central question: which California communities bear the most environmental burde
 
 ## Current status
 
-The database, schema, 2020 tract and county boundaries, FEMA National Risk Index tract attributes, ACS 5-year tract estimates, CDC PLACES asthma and COPD estimates, and EPA TRI facility proximity measures are in place. Scoring and Tableau exports are later steps.
+The pipeline loads 2020 tract boundaries, National Risk Index hazards, ACS demographics, PLACES health estimates, and TRI proximity measures. It then computes statewide burden scores and writes Tableau CSV and GeoJSON files.
 
 ## Requirements
 
@@ -27,9 +27,12 @@ make nri
 make acs
 make places
 make tri
+make ces
+make scores
+make export
 ```
 
-`make all` starts the database, recreates the schema, installs Python packages, and loads the tract boundaries, National Risk Index attributes, ACS estimates, PLACES estimates, and TRI proximity measures.
+`make all` starts the database, recreates the schema, installs Python packages, loads each source layer, computes scores, and writes the Tableau exports.
 
 PostgreSQL listens on port 55432 by default. The schema stores 2020 census tract geometries in EPSG:4326 and keeps a second copy in EPSG:3310 for distance and area. `GEOID` is an 11-character text key.
 
@@ -147,25 +150,74 @@ The later pollution component will average the statewide percentiles of these th
 
 The California file covers facilities located in California. Facilities in neighboring states are outside this load.
 
-## Planned layers
+## Burden score
 
-1. 2020 TIGER/Line census tracts and counties
-2. FEMA National Risk Index
-3. ACS 5-year demographic indicators
-4. CDC PLACES asthma and COPD
-5. EPA TRI facility proximity
-6. Component percentiles, cumulative burden score, validation, and Tableau exports
+Each indicator is converted to a statewide percentile from 0 to 100. The percentile is `PERCENT_RANK` among tracts with a non-null value for that indicator. Higher means more burden. A component is the average of its indicator percentiles. The cumulative score is the weighted average of the three components. Default weights are equal and live in `config/weights.yaml`.
 
-CalEnviroScreen 5.0 is the planned California benchmark. Asthma stays outside the burden score so the health comparison remains a test of the index.
+Hazard exposure averages the percentiles of wildfire, inland flood, coastal flood, heat wave, and earthquake risk scores. FEMA social vulnerability and community resilience stay in the export and stay out of the score. FEMA leaves `CFLD_RISKS` null where the coastal flood rating is `Not Applicable`. In this California load, 2,531 NRI tracts have that rating. Those tracts keep a null coastal flood score. Their hazard component averages the other four hazard percentiles. A tract with no NRI row has a null hazard component.
+
+Pollution proximity averages the percentiles of facility count within 1 km, facility count within 5 km, and the distance-weighted release score. A TRI value of 0 stays in the percentile ranking.
+
+Population vulnerability averages the percentiles of poverty rate, limited English household share, renter share, age 65 and over share, households with no vehicle share, and inverse median household income. Inverse income is `100` minus the income percentile. Race and ethnicity shares stay in the export and stay out of the score.
+
+Asthma prevalence is stored with the scores and used in the quintile comparison.
+
+Every 2020 tract stays in `tract_features` and `tract_scores`. A component is null when any required indicator for that component is null. The cumulative score is null unless all three components are present. Quintile 1 is the lowest scored burden and quintile 5 is the highest. Quintiles are assigned only to tracts with a cumulative score.
+
+`data_quality` records `water_tract`, `missing_nri`, `missing_acs`, `missing_places`, and `incomplete_score`. A tract with none of those flags is marked `ok`.
+
+In this run, 9,007 of 9,129 tracts have a cumulative score. The 122 unscored tracts all have `missing_acs`. Those 122 include the 22 water-only tracts and San Francisco tract `06075980401`. Quintile counts are 1,802, 1,802, 1,801, 1,801, and 1,801.
+
+## CalEnviroScreen benchmark
+
+CalEnviroScreen 5.0 is the California benchmark. It uses 2020 census tracts. The score and percentile stay outside the burden score and are used for validation.
+
+| Source | Vintage | File | Accessed |
+| --- | --- | --- | --- |
+| [CalEnviroScreen 5.0](https://data.ca.gov/dataset/calenviroscreen-5-0) | July 2026; CSV updated October 1, 2026 | [calenviroscreen50_070126.csv](https://data.ca.gov/dataset/72b28c84-ceac-4886-9f71-d422470d2223/resource/c4e277e0-cf23-4a8f-b07e-c8544c5d3d2b/download/calenviroscreen50_070126.csv) | 2026-12-22 |
+
+Fields kept: `tract`, `ACS2024Pop`, `CIscore`, `CIscoreP`. The CSV stores `tract` as a 10-digit number. The load restores the leading zero and stores an 11-character `GEOID`.
+
+The file contains 9,106 tract rows. All 9,106 match a 2020 `GEOID`. `CIscore` and `CIscoreP` are blank for 73 rows. Those blanks are stored as null.
+
+## Validation
+
+The score step checks tract counts, score ranges, quintiles, null rates, and flag counts. It also compares the cumulative score with the CalEnviroScreen 5.0 percentile and reports mean asthma prevalence by burden quintile.
+
+Spearman correlation between the cumulative burden score and CalEnviroScreen 5.0 percentile is 0.6140 across 9,005 tracts that have both values.
+
+Mean PLACES asthma prevalence by burden quintile:
+
+| Quintile | Tracts with asthma | Mean asthma prevalence |
+| --- | --- | --- |
+| 1 | 1,802 | 9.41 |
+| 2 | 1,802 | 9.47 |
+| 3 | 1,801 | 9.54 |
+| 4 | 1,801 | 9.54 |
+| 5 | 1,801 | 9.67 |
+
+Asthma prevalence is a percent of adults. The quintile comparison is a tract-level association.
+
+## Tableau exports
+
+`make export` writes three files to `exports/`:
+
+- `tract_burden.csv`: one row per 2020 tract, with raw indicators, component percentiles, cumulative score, quintile, flags, asthma, and CalEnviroScreen values
+- `tract_boundaries.geojson`: simplified 2020 tract polygons joined to the score fields on `GEOID`
+- `tri_facilities.csv`: California TRI facilities with coordinates and total releases in pounds
+
+`GEOID` is written as 11-character text. The GeoJSON polygons are simplified in EPSG:4326 with a tolerance of 0.0008 degrees. These files are generated outputs and are not committed.
 
 ## Limitations
 
-Tract boundaries are the 2020 legal geography. The National Risk Index uses 2021 TIGER/Line tract boundaries. In this California load, every NRI `GEOID` matched a 2020 tract, and 23 tracts from the 2020 file have no NRI row. ACS 2020-2024 estimates use 2020 Census tract geography, and every ACS row matched a 2020 tract. PLACES 2025 uses 2020 Census tract geography. Every PLACES `GEOID` matched a 2020 tract, and 59 tracts from the 2020 file have no PLACES row. TRI proximity is computed for every 2020 tract from 2025 California facility locations. Unmatched rows stay flagged. Water-only tracts have no land area and usually have no resident population. They remain in the tract table so later joins can show missing indicators instead of dropping the geography. ACS estimates for those tracts are often missing. PLACES does not publish tract estimates where the 2020 Census adult population is under 50. TRI proximity measures a facility location near a tract.
+Tract boundaries are the 2020 legal geography. The National Risk Index uses 2021 TIGER/Line tract boundaries. In this California load, every NRI `GEOID` matched a 2020 tract, and 23 tracts from the 2020 file have no NRI row. ACS 2020-2024 estimates use 2020 Census tract geography, and every ACS row matched a 2020 tract. PLACES 2025 uses 2020 Census tract geography. Every PLACES `GEOID` matched a 2020 tract, and 59 tracts from the 2020 file have no PLACES row. TRI proximity is computed for every 2020 tract from 2025 California facility locations. CalEnviroScreen 5.0 uses 2020 tracts and scores 9,106 of them. Unmatched rows stay flagged. Water-only tracts have no land area and usually have no resident population. They remain in the tract table so later joins can show missing indicators instead of dropping the geography. ACS estimates for those tracts are often missing. PLACES does not publish tract estimates where the 2020 Census adult population is under 50. TRI proximity measures a facility location near a tract.
+
+The source layers use different years: 2020 tract boundaries, December 2025 National Risk Index, 2020-2024 ACS, December 2025 PLACES with 2023 BRFSS, and 2025 TRI. A tract score describes the tract as a whole. The asthma comparison and the CalEnviroScreen correlation are associations at the tract level.
 
 ## Repository layout
 
 - `docker-compose.yml`: PostgreSQL with PostGIS
-- `Makefile`: database, tract load, National Risk Index load, ACS load, PLACES load, TRI load, and later pipeline steps
+- `Makefile`: database, source loads, scoring, validation, and Tableau exports
 - `sql/`: schema, loads, features, scores, and validation
 - `src/`: Python ingestion scripts
 - `config/weights.yaml`: cumulative score weights

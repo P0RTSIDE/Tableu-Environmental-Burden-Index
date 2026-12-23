@@ -13,7 +13,7 @@ VENV := .venv
 PYTHON := $(VENV)/bin/python
 PIP := $(VENV)/bin/pip
 
-.PHONY: help db-up db-down db-wait schema db-check venv tracts nri acs places tri all
+.PHONY: help db-up db-down db-wait schema db-check venv tracts nri acs places tri ces scores export all
 
 help:
 	@echo "Targets:"
@@ -27,7 +27,10 @@ help:
 	@echo "  make acs        Load ACS 5-year tract estimates"
 	@echo "  make places     Load CDC PLACES asthma and COPD estimates"
 	@echo "  make tri        Load EPA TRI facilities and tract proximity measures"
-	@echo "  make all        Start the database, apply schema, and load tracts, NRI, ACS, PLACES, and TRI"
+	@echo "  make ces        Load CalEnviroScreen 5.0 benchmark scores"
+	@echo "  make scores     Build features, percentiles, and cumulative scores"
+	@echo "  make export     Write Tableau CSV and GeoJSON files"
+	@echo "  make all        Rebuild the database, scores, and Tableau exports"
 
 db-up:
 	@test -f .env || (echo "Copy .env.example to .env before starting the database." && exit 1)
@@ -90,4 +93,18 @@ tri: db-wait
 	$(PSQL) -f sql/06_validate_tri.sql
 	$(PYTHON) src/check_tri_validation.py
 
-all: db-up schema venv tracts nri acs places tri
+ces: db-wait
+	@test -x $(PYTHON) || (echo "Create the virtualenv with make venv." && exit 1)
+	$(PYTHON) src/load_ces.py
+
+scores: db-wait
+	@test -x $(PYTHON) || (echo "Create the virtualenv with make venv." && exit 1)
+	$(PYTHON) src/run_scores.py
+	$(PSQL) -f sql/09_validate_scores.sql
+	$(PYTHON) src/check_score_validation.py
+
+export: db-wait
+	@test -x $(PYTHON) || (echo "Create the virtualenv with make venv." && exit 1)
+	$(PYTHON) src/export_tableau.py
+
+all: db-up schema venv tracts nri acs places tri ces scores export
