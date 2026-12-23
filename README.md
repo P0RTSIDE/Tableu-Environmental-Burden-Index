@@ -6,7 +6,7 @@ Central question: which California communities bear the most environmental burde
 
 ## Current status
 
-The database, schema, 2020 tract and county boundaries, FEMA National Risk Index tract attributes, and ACS 5-year tract estimates are in place. CDC PLACES and TRI are loaded in later steps.
+The database, schema, 2020 tract and county boundaries, FEMA National Risk Index tract attributes, ACS 5-year tract estimates, and CDC PLACES asthma and COPD estimates are in place. TRI is loaded in a later step.
 
 ## Requirements
 
@@ -25,9 +25,10 @@ make venv
 make tracts
 make nri
 make acs
+make places
 ```
 
-`make all` starts the database, recreates the schema, installs Python packages, and loads the tract boundaries, National Risk Index attributes, and ACS estimates.
+`make all` starts the database, recreates the schema, installs Python packages, and loads the tract boundaries, National Risk Index attributes, ACS estimates, and PLACES estimates.
 
 PostgreSQL listens on port 55432 by default. The schema stores 2020 census tract geometries in EPSG:4326 and keeps a second copy in EPSG:3310 for distance and area. `GEOID` is an 11-character text key.
 
@@ -103,6 +104,22 @@ The California extract contains 9,129 ACS tract rows. All 9,129 match a 2020 `GE
 
 Race and ethnicity shares stay in `acs_tract` for review. The later vulnerability component uses poverty, limited English, renter occupancy, age 65 and over, and households with no vehicle. Median household income stays available for review.
 
+## CDC PLACES
+
+Source: PLACES 2025 release, December 2025. Current asthma and COPD estimates use 2023 BRFSS data. Starting with the 2024 release, PLACES uses 2020 Census geographies. CDC publishes tract estimates for tracts with a 2020 Census adult population of 50 or more.
+
+| Source | Vintage | File | Accessed |
+| --- | --- | --- | --- |
+| [PLACES census tract GIS-friendly file, 2025 release](https://data.cdc.gov/500-Cities-Places/PLACES-Census-Tract-Data-GIS-Friendly-Format-2025-/yjkw-uj5s) | December 2025 release | [CSV export](https://data.cdc.gov/api/v3/views/yjkw-uj5s/export.csv?accessType=DOWNLOAD) | 2026-12-22 |
+
+Fields kept: `TractFIPS`, `CountyName`, `TotalPopulation`, `TotalPop18plus`, `CASTHMA_CrudePrev`, `CASTHMA_Crude95CI`, `COPD_CrudePrev`, `COPD_Crude95CI`. `TractFIPS` is stored as the 11-character `GEOID`. Crude prevalence is a percent of adults. Confidence intervals stay as the published text.
+
+`CASTHMA_CrudePrev` is the model-based crude prevalence of current asthma among adults. `COPD_CrudePrev` is the model-based crude prevalence of chronic obstructive pulmonary disease among adults. These are modeled tract estimates.
+
+The California extract contains 9,070 PLACES tract rows. All 9,070 match a 2020 `GEOID`. Asthma and COPD prevalence are present on every loaded row. Adult population on the loaded rows ranges from 56 upward. Of the 9,129 tracts in the 2020 boundary file, 59 have no PLACES row: the 22 water-only tracts and 37 land tracts. Those tracts stay in `tracts`. Later scoring will mark them `missing_places`.
+
+Asthma stays outside the burden score. The later validation step compares asthma prevalence across burden quintiles.
+
 ## Planned layers
 
 1. 2020 TIGER/Line census tracts and counties
@@ -116,12 +133,12 @@ CalEnviroScreen 5.0 is the planned California benchmark. Asthma stays outside th
 
 ## Limitations
 
-Tract boundaries are the 2020 legal geography. The National Risk Index uses 2021 TIGER/Line tract boundaries. In this California load, every NRI `GEOID` matched a 2020 tract, and 23 tracts from the 2020 file have no NRI row. ACS 2020-2024 estimates use 2020 Census tract geography, and every ACS row matched a 2020 tract. Unmatched rows stay flagged. Water-only tracts have no land area and usually have no resident population. They remain in the tract table so later joins can show missing indicators instead of dropping the geography. ACS estimates for those tracts are often missing.
+Tract boundaries are the 2020 legal geography. The National Risk Index uses 2021 TIGER/Line tract boundaries. In this California load, every NRI `GEOID` matched a 2020 tract, and 23 tracts from the 2020 file have no NRI row. ACS 2020-2024 estimates use 2020 Census tract geography, and every ACS row matched a 2020 tract. PLACES 2025 uses 2020 Census tract geography. Every PLACES `GEOID` matched a 2020 tract, and 59 tracts from the 2020 file have no PLACES row. Unmatched rows stay flagged. Water-only tracts have no land area and usually have no resident population. They remain in the tract table so later joins can show missing indicators instead of dropping the geography. ACS estimates for those tracts are often missing. PLACES does not publish tract estimates where the 2020 Census adult population is under 50.
 
 ## Repository layout
 
 - `docker-compose.yml`: PostgreSQL with PostGIS
-- `Makefile`: database, tract load, National Risk Index load, ACS load, and later pipeline steps
+- `Makefile`: database, tract load, National Risk Index load, ACS load, PLACES load, and later pipeline steps
 - `sql/`: schema, loads, features, scores, and validation
 - `src/`: Python ingestion scripts
 - `config/weights.yaml`: cumulative score weights
