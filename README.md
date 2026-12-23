@@ -6,14 +6,14 @@ Central question: which California communities bear the most environmental burde
 
 ## Current status
 
-The database, schema, 2020 tract and county boundaries, and FEMA National Risk Index tract attributes are in place. ACS, CDC PLACES, and TRI are loaded in later steps.
+The database, schema, 2020 tract and county boundaries, FEMA National Risk Index tract attributes, and ACS 5-year tract estimates are in place. CDC PLACES and TRI are loaded in later steps.
 
 ## Requirements
 
 - Docker with Compose
 - Python 3.11 or later
 - GDAL, GEOS, and PROJ for reading Census shapefiles
-- A Census Bureau API key, stored in `.env` as `CENSUS_API_KEY`, needed at the ACS step
+- A Census Bureau API key, stored in `.env` as `CENSUS_API_KEY`, for Census Data API queries. The ACS load uses the table-based summary files, which do not require a key.
 
 ## Setup
 
@@ -24,9 +24,10 @@ make schema
 make venv
 make tracts
 make nri
+make acs
 ```
 
-`make all` starts the database, recreates the schema, installs Python packages, and loads the tract boundaries and National Risk Index attributes.
+`make all` starts the database, recreates the schema, installs Python packages, and loads the tract boundaries, National Risk Index attributes, and ACS estimates.
 
 PostgreSQL listens on port 55432 by default. The schema stores 2020 census tract geometries in EPSG:4326 and keeps a second copy in EPSG:3310 for distance and area. `GEOID` is an 11-character text key.
 
@@ -72,6 +73,36 @@ The California extract contains 9,106 NRI tract rows. All 9,106 match a 2020 `GE
 
 This product uses the Federal Emergency Management Agency's National Risk Index dataset API or downloadable datasets but is not endorsed by FEMA. The Federal Government or FEMA cannot vouch for the data or analyses derived from these data after the data have been retrieved from the Agency's website(s).
 
+## ACS demographics
+
+Source: 2020-2024 ACS 5-year estimates, released January 29, 2026. Census tracts use 2020 Census geography. The 2021-2025 ACS 5-year estimates are scheduled for January 2027.
+
+| Source | Vintage | File | Accessed |
+| --- | --- | --- | --- |
+| [ACS 2024 5-year geography file](https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/documentation/Geos20245YR.txt) | 2020-2024 ACS 5-year | `Geos20245YR.txt` | 2026-12-22 |
+| [ACS 2024 5-year table files](https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/data/5YRData/) | 2020-2024 ACS 5-year | `acsdt5y2024-*.dat` | 2026-12-22 |
+| [ACS 2024 5-year table shells](https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/documentation/ACS20245YR_Table_Shells.txt) | 2020-2024 ACS 5-year | `ACS20245YR_Table_Shells.txt` | 2026-12-22 |
+
+The Census Data API requires a key for data queries. This load uses the official table-based summary files. Tract rows are summary level 140 with state FIPS 06. `TL_GEO_ID` is stored as the 11-character `GEOID`.
+
+Tables and fields:
+- `B01003`: total population
+- `B19013`: median household income and margin of error
+- `B17001`: poverty universe and count below poverty
+- `B03002`: Hispanic or Latino origin by race, stored as shares for review
+- `C16002`: limited English speaking households, sum of `C16002_004`, `C16002_007`, `C16002_010`, and `C16002_013`
+- `B25003`: occupied housing units and renter-occupied units
+- `B01001`: population 65 and over, sum of male lines 20 through 25 and female lines 44 through 49
+- `B08201`: households and households with no vehicle available
+
+Rates are shares from 0 to 1. A rate is null when the numerator or denominator is missing, or when the denominator is 0. Census jam values, including `-666666666`, `-999999999`, `-888888888`, `-222222222`, `-333333333`, and `-555555555`, are stored as null.
+
+A median household income of `250001` means the median falls in the open-ended interval 250,000 and above. In this California load, 164 tracts have that value.
+
+The California extract contains 9,129 ACS tract rows. All 9,129 match a 2020 `GEOID`. Null counts after jam values were cleared: median income 122, poverty rate 73, limited English share 81, renter share 81, age 65 and over share 48, households with no vehicle share 81. All 22 water-only tracts have a null median income and a null poverty rate.
+
+Race and ethnicity shares stay in `acs_tract` for review. The later vulnerability component uses poverty, limited English, renter occupancy, age 65 and over, and households with no vehicle. Median household income stays available for review.
+
 ## Planned layers
 
 1. 2020 TIGER/Line census tracts and counties
@@ -85,12 +116,12 @@ CalEnviroScreen 5.0 is the planned California benchmark. Asthma stays outside th
 
 ## Limitations
 
-Tract boundaries are the 2020 legal geography. The National Risk Index uses 2021 TIGER/Line tract boundaries. In this California load, every NRI `GEOID` matched a 2020 tract, and 23 tracts from the 2020 file have no NRI row. Unmatched rows stay flagged. Water-only tracts have no land area and usually have no resident population. They remain in the tract table so later joins can show missing indicators instead of dropping the geography.
+Tract boundaries are the 2020 legal geography. The National Risk Index uses 2021 TIGER/Line tract boundaries. In this California load, every NRI `GEOID` matched a 2020 tract, and 23 tracts from the 2020 file have no NRI row. ACS 2020-2024 estimates use 2020 Census tract geography, and every ACS row matched a 2020 tract. Unmatched rows stay flagged. Water-only tracts have no land area and usually have no resident population. They remain in the tract table so later joins can show missing indicators instead of dropping the geography. ACS estimates for those tracts are often missing.
 
 ## Repository layout
 
 - `docker-compose.yml`: PostgreSQL with PostGIS
-- `Makefile`: database, tract load, National Risk Index load, and later pipeline steps
+- `Makefile`: database, tract load, National Risk Index load, ACS load, and later pipeline steps
 - `sql/`: schema, loads, features, scores, and validation
 - `src/`: Python ingestion scripts
 - `config/weights.yaml`: cumulative score weights

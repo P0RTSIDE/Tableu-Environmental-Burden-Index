@@ -13,7 +13,7 @@ VENV := .venv
 PYTHON := $(VENV)/bin/python
 PIP := $(VENV)/bin/pip
 
-.PHONY: help db-up db-down db-wait schema db-check venv tracts nri all
+.PHONY: help db-up db-down db-wait schema db-check venv tracts nri acs all
 
 help:
 	@echo "Targets:"
@@ -24,7 +24,8 @@ help:
 	@echo "  make venv       Create the Python environment"
 	@echo "  make tracts     Load 2020 tract and county boundaries"
 	@echo "  make nri        Load FEMA National Risk Index tract attributes"
-	@echo "  make all        Start the database, apply schema, and load tracts and NRI"
+	@echo "  make acs        Load ACS 5-year tract estimates"
+	@echo "  make all        Start the database, apply schema, and load tracts, NRI, and ACS"
 
 db-up:
 	@test -f .env || (echo "Copy .env.example to .env before starting the database." && exit 1)
@@ -69,4 +70,10 @@ nri: db-wait
 	$(PSQL) -f sql/03_validate_nri.sql
 	$(PYTHON) src/check_nri_validation.py
 
-all: db-up schema venv tracts nri
+acs: db-wait
+	@test -x $(PYTHON) || (echo "Create the virtualenv with make venv." && exit 1)
+	$(PYTHON) src/load_acs.py
+	$(PSQL) -f sql/04_validate_acs.sql
+	$(PYTHON) src/check_acs_validation.py
+
+all: db-up schema venv tracts nri acs
