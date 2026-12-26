@@ -801,7 +801,7 @@ export default function BurdenDashboard() {
               Asthma ER visits, heart attack ER visits, and low birth weight
               are included because pollution can plausibly affect them.
               Diabetes, asthma prevalence, and COPD prevalence are included
-              as well. A small gap is reported with the larger gaps.
+              as well.
             </p>
             <div className="mt-3 space-y-3 md:hidden">
               {healthByPollution.map((measure) => (
