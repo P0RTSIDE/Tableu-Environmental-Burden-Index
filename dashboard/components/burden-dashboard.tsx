@@ -798,7 +798,20 @@ export default function BurdenDashboard() {
               Diabetes, asthma prevalence, and COPD prevalence are included
               as well. A small gap is reported with the larger gaps.
             </p>
-            <div className="mt-3 overflow-x-auto">
+            <div className="mt-3 space-y-3 md:hidden">
+              {healthByPollution.map((measure) => (
+                <div
+                  key={measure.id}
+                  className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700 ring-1 ring-slate-200"
+                >
+                  <p className="font-medium text-slate-900">{measure.label}</p>
+                  <p>Lowest pollution: {measure.format(measure.low)}</p>
+                  <p>Highest pollution: {measure.format(measure.high)}</p>
+                  <p>Gap: {formatGap(measure.gap, measure.format)}</p>
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 hidden overflow-x-auto md:block">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -830,7 +843,22 @@ export default function BurdenDashboard() {
               Each cell is the highest pollution-burden value minus the lowest
               pollution-burden value among tracts in that poverty third.
             </p>
-            <div className="mt-3 overflow-x-auto">
+            <div className="mt-3 space-y-3 md:hidden">
+              {healthWithinPoverty.map((band) => (
+                <div
+                  key={band.id}
+                  className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700 ring-1 ring-slate-200"
+                >
+                  <p className="font-medium text-slate-900">{band.label}</p>
+                  {band.measures.map((measure) => (
+                    <p key={measure.id}>
+                      {measure.label}: {formatGap(measure.gap, measure.format)}
+                    </p>
+                  ))}
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 hidden overflow-x-auto md:block">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -908,32 +936,51 @@ export default function BurdenDashboard() {
               No scored tracts are available for this filter.
             </p>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Tract</TableHead>
-                  <TableHead>County</TableHead>
-                  <TableHead>Score</TableHead>
-                  <TableHead>Poverty</TableHead>
-                  <TableHead>Asthma ER visits</TableHead>
-                  <TableHead>SB 535</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
+            <>
+              <div className="space-y-3 md:hidden">
                 {topTracts.map((tract) => (
-                  <TableRow key={tract.geoid}>
-                    <TableCell>{tract.geoid}</TableCell>
-                    <TableCell>{tract.county_name}</TableCell>
-                    <TableCell>{formatScore(tract.cumulative_burden_score)}</TableCell>
-                    <TableCell>{formatPercentShare(tract.poverty_rate)}</TableCell>
-                    <TableCell>{formatRate(tract.asthma_ed_rate)}</TableCell>
-                    <TableCell>
-                      {tract.sb535_dac ? "Designated" : "Not designated"}
-                    </TableCell>
-                  </TableRow>
+                  <div
+                    key={tract.geoid}
+                    className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700 ring-1 ring-slate-200"
+                  >
+                    <p className="font-medium text-slate-900">{tract.geoid}</p>
+                    <p>{tract.county_name}</p>
+                    <p>Score {formatScore(tract.cumulative_burden_score)}</p>
+                    <p>Poverty {formatPercentShare(tract.poverty_rate)}</p>
+                    <p>Asthma ER visits {formatRate(tract.asthma_ed_rate)}</p>
+                    <p>{tract.sb535_dac ? "SB 535 designated" : "Not on the SB 535 list"}</p>
+                  </div>
                 ))}
-              </TableBody>
-            </Table>
+              </div>
+              <div className="hidden md:block">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Tract</TableHead>
+                      <TableHead>County</TableHead>
+                      <TableHead>Score</TableHead>
+                      <TableHead>Poverty</TableHead>
+                      <TableHead>Asthma ER visits</TableHead>
+                      <TableHead>SB 535</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {topTracts.map((tract) => (
+                      <TableRow key={tract.geoid}>
+                        <TableCell>{tract.geoid}</TableCell>
+                        <TableCell>{tract.county_name}</TableCell>
+                        <TableCell>{formatScore(tract.cumulative_burden_score)}</TableCell>
+                        <TableCell>{formatPercentShare(tract.poverty_rate)}</TableCell>
+                        <TableCell>{formatRate(tract.asthma_ed_rate)}</TableCell>
+                        <TableCell>
+                          {tract.sb535_dac ? "Designated" : "Not designated"}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>
