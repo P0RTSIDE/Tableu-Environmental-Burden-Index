@@ -17,6 +17,7 @@ import {
   TractRow,
   colorForMeasure,
   formatAsthma,
+  formatPercentShare,
   formatScore,
   quintileLabel,
 } from "@/lib/burden";
@@ -29,7 +30,6 @@ type TractMapProps = {
   showTri: boolean;
   selectedCounty: string | null;
   highlightQuintile: number | null;
-  statewideAsthma: number | null;
   onCountySelect: (county: string | null) => void;
 };
 
@@ -88,21 +88,18 @@ export default function TractMap({
   showTri,
   selectedCounty,
   highlightQuintile,
-  statewideAsthma,
   onCountySelect,
 }: TractMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const tooltipRef = useRef<HTMLDivElement | null>(null);
   const tractsRef = useRef(tracts);
-  const statewideRef = useRef(statewideAsthma);
   const onCountySelectRef = useRef(onCountySelect);
 
   useEffect(() => {
     tractsRef.current = tracts;
-    statewideRef.current = statewideAsthma;
     onCountySelectRef.current = onCountySelect;
-  }, [tracts, statewideAsthma, onCountySelect]);
+  }, [tracts, onCountySelect]);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -217,14 +214,21 @@ export default function TractMap({
       const tract = tractsRef.current.find((row) => row.geoid === geoid);
       const tooltip = tooltipRef.current;
       if (!tract || !tooltip) return;
-      const asthmaText =
-        tract.asthma_prevalence == null
-          ? "Asthma rate is unavailable for this tract."
-          : `Asthma rate ${formatAsthma(tract.asthma_prevalence)} vs statewide adult-weighted average ${formatAsthma(statewideRef.current)}.`;
+      const povertyText =
+        tract.poverty_rate == null
+          ? "Poverty rate is unavailable for this tract."
+          : `Poverty rate ${formatPercentShare(tract.poverty_rate)}.`;
+      const copdText =
+        tract.copd_prevalence == null
+          ? "COPD rate is unavailable for this tract."
+          : `COPD rate ${formatAsthma(tract.copd_prevalence)}.`;
+      const designationText = tract.sb535_dac
+        ? "This tract is on the 2026 SB 535 disadvantaged community list."
+        : "This tract is not on the 2026 SB 535 disadvantaged community list.";
       tooltip.style.display = "block";
       tooltip.style.left = `${event.point.x + 12}px`;
       tooltip.style.top = `${event.point.y + 12}px`;
-      tooltip.textContent = `Tract ${tract.geoid} in ${tract.county_name}. ${quintileLabel(tract.burden_quintile)}. Cumulative score ${formatScore(tract.cumulative_burden_score)}. Hazard ${formatScore(tract.hazard_exposure_pct)}, pollution proximity ${formatScore(tract.pollution_proximity_pct)}, vulnerability ${formatScore(tract.population_vulnerability_pct)}. ${asthmaText}`;
+      tooltip.textContent = `Tract ${tract.geoid} in ${tract.county_name}. ${quintileLabel(tract.burden_quintile)}. Cumulative score ${formatScore(tract.cumulative_burden_score)}. Hazard ${formatScore(tract.hazard_exposure_pct)}, pollution proximity ${formatScore(tract.pollution_proximity_pct)}, vulnerability ${formatScore(tract.population_vulnerability_pct)}. ${povertyText} ${copdText} ${designationText}`;
     });
 
     map.on("mouseleave", "tract-fill", () => {

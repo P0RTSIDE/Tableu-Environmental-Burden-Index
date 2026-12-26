@@ -129,5 +129,6 @@ dashboard: export
 	cp exports/tract_burden.csv dashboard/public/data/tract_burden.csv
 	cp exports/tract_boundaries.geojson dashboard/public/data/tract_boundaries.geojson
 	cp exports/tri_facilities.csv dashboard/public/data/tri_facilities.csv
+	test -f dashboard/public/data/sb535_dac_2026.csv
 
 all: db-up schema venv tracts nri acs places tri ces aq fire scores export dashboard

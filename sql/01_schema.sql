@@ -220,7 +220,12 @@ CREATE TABLE ces_benchmark (
     ces_version TEXT NOT NULL,
     ces_score DOUBLE PRECISION,
     ces_percentile DOUBLE PRECISION,
-    ces_population INTEGER
+    ces_population INTEGER,
+    pollution_percentile DOUBLE PRECISION,
+    asthma_ed_rate DOUBLE PRECISION,
+    heart_attack_ed_rate DOUBLE PRECISION,
+    low_birth_weight_pct DOUBLE PRECISION,
+    diabetes_prevalence DOUBLE PRECISION
 );
 
 COMMENT ON TABLE tracts IS '2020 California census tracts. GEOID keeps leading zeros.';
@@ -233,4 +238,4 @@ COMMENT ON TABLE tract_features IS 'Joined raw indicators. Every 2020 tract is k
 COMMENT ON TABLE tract_scores IS 'Percentile components, cumulative score, quintile, and data_quality flags.';
 COMMENT ON TABLE aq_tract IS 'Tract PM2.5 and ozone values from CalEnviroScreen 5.0.';
 COMMENT ON TABLE fire_tract_year IS 'Yearly FIRMS vegetation fire detections and HMS smoke days for each 2020 tract.';
-COMMENT ON TABLE ces_benchmark IS 'CalEnviroScreen benchmark scores for validation.';
+COMMENT ON TABLE ces_benchmark IS 'CalEnviroScreen benchmark scores, pollution burden percentile, and health indicators. Health indicators stay outside the burden score.';

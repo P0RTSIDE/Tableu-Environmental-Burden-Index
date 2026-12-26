@@ -25,7 +25,17 @@ CES_PAGE_URL = "https://data.ca.gov/dataset/calenviroscreen-5-0"
 RAW_CSV = RAW_DIR / "calenviroscreen50_070126.csv"
 CES_VERSION = "5.0"
 
-FIELDS = ["tract", "ACS2024Pop", "CIscore", "CIscoreP"]
+FIELDS = [
+    "tract",
+    "ACS2024Pop",
+    "CIscore",
+    "CIscoreP",
+    "PollutionP",
+    "asthma",
+    "cvd",
+    "lbw",
+    "diabetes",
+]
 
 
 def accessed_on() -> str:
@@ -102,6 +112,11 @@ def load_ces() -> None:
                 parse_float(record.CIscore),
                 parse_float(record.CIscoreP),
                 parse_int(record.ACS2024Pop),
+                parse_float(record.PollutionP),
+                parse_float(record.asthma),
+                parse_float(record.cvd),
+                parse_float(record.lbw),
+                parse_float(record.diabetes),
             )
         )
     access_date = accessed_on()
@@ -110,12 +125,24 @@ def load_ces() -> None:
             cur.execute("SELECT COUNT(*) FROM tracts")
             if cur.fetchone()[0] == 0:
                 raise RuntimeError("Load 2020 tracts before loading CalEnviroScreen scores")
+            cur.execute(
+                """
+                ALTER TABLE ces_benchmark
+                    ADD COLUMN IF NOT EXISTS pollution_percentile DOUBLE PRECISION,
+                    ADD COLUMN IF NOT EXISTS asthma_ed_rate DOUBLE PRECISION,
+                    ADD COLUMN IF NOT EXISTS heart_attack_ed_rate DOUBLE PRECISION,
+                    ADD COLUMN IF NOT EXISTS low_birth_weight_pct DOUBLE PRECISION,
+                    ADD COLUMN IF NOT EXISTS diabetes_prevalence DOUBLE PRECISION
+                """
+            )
             cur.execute("TRUNCATE ces_benchmark")
             execute_values(
                 cur,
                 """
                 INSERT INTO ces_benchmark (
-                    geoid, ces_version, ces_score, ces_percentile, ces_population
+                    geoid, ces_version, ces_score, ces_percentile, ces_population,
+                    pollution_percentile, asthma_ed_rate, heart_attack_ed_rate,
+                    low_birth_weight_pct, diabetes_prevalence
                 )
                 VALUES %s
                 """,
@@ -134,7 +161,9 @@ def load_ces() -> None:
                     "CalEnviroScreen 5.0, July 2026; CSV updated October 1, 2026; 2020 census tracts",
                     access_date,
                     (
-                        "Benchmark only. CIscore and CIscoreP stay outside the burden score. "
+                        "Benchmark and health comparison fields. CIscore, PollutionP, "
+                        "asthma ER visits, heart attack ER visits, low birth weight, "
+                        "and diabetes stay outside the burden score. "
                         f"Dataset page: {CES_PAGE_URL}"
                     ),
                 ),

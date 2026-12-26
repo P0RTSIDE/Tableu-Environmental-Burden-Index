@@ -55,6 +55,11 @@ SELECT
         || 'score ' || COUNT(*) FILTER (WHERE ces_score IS NULL)::TEXT
         || ', percentile ' || COUNT(*) FILTER (WHERE ces_percentile IS NULL)::TEXT
         || ', population ' || COUNT(*) FILTER (WHERE ces_population IS NULL)::TEXT
+        || ', pollution percentile ' || COUNT(*) FILTER (WHERE pollution_percentile IS NULL)::TEXT
+        || ', asthma ER ' || COUNT(*) FILTER (WHERE asthma_ed_rate IS NULL)::TEXT
+        || ', heart attack ER ' || COUNT(*) FILTER (WHERE heart_attack_ed_rate IS NULL)::TEXT
+        || ', low birth weight ' || COUNT(*) FILTER (WHERE low_birth_weight_pct IS NULL)::TEXT
+        || ', diabetes ' || COUNT(*) FILTER (WHERE diabetes_prevalence IS NULL)::TEXT
         || '.'
 FROM ces_benchmark;
 
@@ -65,12 +70,22 @@ SELECT
         WHERE (ces_percentile IS NOT NULL AND (ces_percentile < 0 OR ces_percentile > 100))
            OR (ces_score IS NOT NULL AND ces_score < 0)
            OR (ces_population IS NOT NULL AND ces_population < 0)
+           OR (pollution_percentile IS NOT NULL AND (pollution_percentile < 0 OR pollution_percentile > 100))
+           OR (asthma_ed_rate IS NOT NULL AND asthma_ed_rate < 0)
+           OR (heart_attack_ed_rate IS NOT NULL AND heart_attack_ed_rate < 0)
+           OR (low_birth_weight_pct IS NOT NULL AND (low_birth_weight_pct < 0 OR low_birth_weight_pct > 100))
+           OR (diabetes_prevalence IS NOT NULL AND (diabetes_prevalence < 0 OR diabetes_prevalence > 100))
            OR ces_version <> '5.0'
     ) = 0 THEN 'pass' ELSE 'fail' END,
     COUNT(*) FILTER (
         WHERE (ces_percentile IS NOT NULL AND (ces_percentile < 0 OR ces_percentile > 100))
            OR (ces_score IS NOT NULL AND ces_score < 0)
            OR (ces_population IS NOT NULL AND ces_population < 0)
+           OR (pollution_percentile IS NOT NULL AND (pollution_percentile < 0 OR pollution_percentile > 100))
+           OR (asthma_ed_rate IS NOT NULL AND asthma_ed_rate < 0)
+           OR (heart_attack_ed_rate IS NOT NULL AND heart_attack_ed_rate < 0)
+           OR (low_birth_weight_pct IS NOT NULL AND (low_birth_weight_pct < 0 OR low_birth_weight_pct > 100))
+           OR (diabetes_prevalence IS NOT NULL AND (diabetes_prevalence < 0 OR diabetes_prevalence > 100))
            OR ces_version <> '5.0'
     )::TEXT || ' CalEnviroScreen rows failed the version or value-range check. '
         || 'Percentile range: '

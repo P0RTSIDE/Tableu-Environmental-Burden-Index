@@ -6,7 +6,7 @@ Central question: which California communities bear the most environmental burde
 
 ## Current status
 
-The pipeline loads 2020 tract boundaries, National Risk Index hazards, ACS demographics, PLACES health estimates, TRI proximity measures, tract PM2.5 and ozone values, and 2025 fire detections and smoke days. It then computes statewide burden scores and writes Tableau CSV and GeoJSON files. Phase 1 layers, scoring, validation, Phase 2 air quality, fire and smoke, and the CalEnviroScreen benchmark are in place. The `dashboard/` app shows the same tract scores on an interactive map with asthma, demographic, and tract-table views.
+The pipeline loads 2020 tract boundaries, National Risk Index hazards, ACS demographics, PLACES health estimates, TRI proximity measures, tract PM2.5 and ozone values, and 2025 fire detections and smoke days. It then computes statewide burden scores and writes Tableau CSV and GeoJSON files. Phase 1 layers, scoring, validation, Phase 2 air quality, fire and smoke, and the CalEnviroScreen benchmark are in place. The `dashboard/` app shows the same tract scores on an interactive map with poverty, pollution burden, health, demographic, SB 535 designation, and tract-table views.
 
 ## Requirements
 
@@ -188,7 +188,7 @@ CalEnviroScreen 5.0 is the California benchmark. It uses 2020 census tracts. The
 | --- | --- | --- | --- |
 | [CalEnviroScreen 5.0](https://data.ca.gov/dataset/calenviroscreen-5-0) | July 2026; CSV updated October 1, 2026 | [calenviroscreen50_070126.csv](https://data.ca.gov/dataset/72b28c84-ceac-4886-9f71-d422470d2223/resource/c4e277e0-cf23-4a8f-b07e-c8544c5d3d2b/download/calenviroscreen50_070126.csv) | 2026-12-22 |
 
-Fields kept: `tract`, `ACS2024Pop`, `CIscore`, `CIscoreP`. The CSV stores `tract` as a 10-digit number. The load restores the leading zero and stores an 11-character `GEOID`.
+Fields kept: `tract`, `ACS2024Pop`, `CIscore`, `CIscoreP`, `PollutionP`, `asthma`, `cvd`, `lbw`, and `diabetes`. The CSV stores `tract` as a 10-digit number. The load restores the leading zero and stores an 11-character `GEOID`. `PollutionP` is the CalEnviroScreen pollution burden percentile. `asthma` is the age-adjusted asthma emergency department visit rate per 10,000. `cvd` is the age-adjusted heart attack emergency department visit rate per 10,000. `lbw` is the percent of births with low birth weight. `diabetes` is adult diabetes prevalence. These health fields stay outside the burden score.
 
 The file contains 9,106 tract rows. All 9,106 match a 2020 `GEOID`. `CIscore` and `CIscoreP` are blank for 73 rows. Those blanks are stored as null. The load step checks GEOID format, matches to 2020 tracts, null rates, and score ranges. In this run, 23 of 9,129 tracts from the 2020 file have no CalEnviroScreen row.
 
@@ -273,7 +273,7 @@ FIRMS detections mark the center of a 375 m thermal anomaly pixel. HMS smoke pol
 
 `make export` writes three files to `exports/`:
 
-- `tract_burden.csv`: one row per 2020 tract, with raw indicators, ACS total population, PLACES adult population, component percentiles, cumulative score, quintile, flags, asthma, CalEnviroScreen values, PM2.5, ozone, 2025 fire detections, and 2025 smoke days
+- `tract_burden.csv`: one row per 2020 tract, with raw indicators, ACS total population, PLACES adult population, component percentiles, cumulative score, quintile, flags, asthma, COPD, CalEnviroScreen pollution burden and health indicators, PM2.5, ozone, 2025 fire detections, and 2025 smoke days
 - `tract_boundaries.geojson`: simplified 2020 tract polygons joined to the score fields, PM2.5, ozone, fire detections, and smoke days on `GEOID`
 - `tri_facilities.csv`: California TRI facilities with coordinates and total releases in pounds
 
@@ -281,7 +281,7 @@ FIRMS detections mark the center of a 375 m thermal anomaly pixel. HMS smoke pol
 
 ## Dashboard
 
-`make dashboard` copies the three export files into `dashboard/public/data/`. The dashboard map colors tracts by burden quintile or by a selected component. Clicking a county filters the asthma chart, demographic comparison, and top-tract table. Demographic averages use ACS tract population. Asthma averages use PLACES adult population.
+`make dashboard` copies the three export files into `dashboard/public/data/`. The dashboard also reads `dashboard/public/data/sb535_dac_2026.csv`, a cleaned copy of the CalEPA 2026 SB 535 disadvantaged community tract list. The dashboard map colors tracts by burden quintile, a selected component, poverty, pollution burden, asthma ER visits, COPD, asthma prevalence, or SB 535 designation. Clicking a county filters the poverty chart, health comparison, demographic comparison, designation comparison, and top-tract table. Demographic and poverty averages use ACS tract population. Health comparisons group tracts by CalEnviroScreen pollution burden percentile, because the overall CalEnviroScreen score already includes the health indicators. The health section reports asthma ER visits, heart attack ER visits, low birth weight, diabetes, asthma prevalence, and COPD prevalence, including the measures with small gaps. It also repeats the pollution comparison inside statewide poverty thirds. Asthma ER visits, heart attack ER visits, and low birth weight use ACS tract population as the weight. Diabetes, asthma prevalence, and COPD prevalence use PLACES adult population as the weight. The policy section lists EPCRA, AB 32, SB 535, AB 1550, AB 617, and the 2026 CalEPA designation, and it compares the 2026 SB 535 tract list with the burden quintiles.
 
 ## Limitations
 

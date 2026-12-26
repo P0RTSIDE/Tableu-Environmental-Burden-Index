@@ -35,15 +35,19 @@ import {
   QUINTILE_COLORS,
   QUINTILE_LABELS,
   TractRow,
-  formatAsthma,
+  formatGap,
   formatIncome,
+  formatPercentPoints,
   formatPercentShare,
+  formatRate,
   formatScore,
+  legendForMeasure,
   mean,
   parseFacility,
   parseTract,
   weightedAverage,
 } from "@/lib/burden";
+import { AB617_COMMUNITIES, POLICY_DECISIONS } from "@/lib/policy";
 
 const TractMap = dynamic(() => import("@/components/tract-map"), {
   ssr: false,
@@ -59,6 +63,157 @@ type LoadState = "loading" | "ready" | "error";
 function scoredRows(rows: TractRow[], county: string | null): TractRow[] {
   return rows.filter(
     (row) => row.scored && (!county || row.county_name === county),
+  );
+}
+
+const POLLUTION_QUINTILE_LABELS: Record<number, string> = {
+  1: "Lowest pollution burden",
+  2: "Lower pollution burden",
+  3: "Middle pollution burden",
+  4: "Higher pollution burden",
+  5: "Highest pollution burden",
+};
+
+const HEALTH_MEASURES = [
+  {
+    id: "asthmaEr",
+    label: "Asthma ER visits",
+    unit: "Age-adjusted visits per 10,000",
+    format: formatRate,
+    value: (row: TractRow) => row.asthma_ed_rate,
+    weight: (row: TractRow) => row.total_population,
+  },
+  {
+    id: "heartAttack",
+    label: "Heart attack ER visits",
+    unit: "Age-adjusted visits per 10,000",
+    format: formatRate,
+    value: (row: TractRow) => row.heart_attack_ed_rate,
+    weight: (row: TractRow) => row.total_population,
+  },
+  {
+    id: "lbw",
+    label: "Low birth weight",
+    unit: "Percent of births",
+    format: formatPercentPoints,
+    value: (row: TractRow) => row.low_birth_weight_pct,
+    weight: (row: TractRow) => row.total_population,
+  },
+  {
+    id: "diabetes",
+    label: "Diabetes prevalence",
+    unit: "Percent of adults",
+    format: formatPercentPoints,
+    value: (row: TractRow) => row.diabetes_prevalence,
+    weight: (row: TractRow) => row.adult_population,
+  },
+  {
+    id: "asthmaPrev",
+    label: "Asthma prevalence",
+    unit: "Percent of adults",
+    format: formatPercentPoints,
+    value: (row: TractRow) => row.asthma_prevalence,
+    weight: (row: TractRow) => row.adult_population,
+  },
+  {
+    id: "copd",
+    label: "COPD prevalence",
+    unit: "Percent of adults",
+    format: formatPercentPoints,
+    value: (row: TractRow) => row.copd_prevalence,
+    weight: (row: TractRow) => row.adult_population,
+  },
+] as const;
+
+function summarizeHealth(
+  rows: TractRow[],
+  pollutionQuintileByGeoid: Map<string, number>,
+) {
+  return HEALTH_MEASURES.map((measure) => {
+    const byQuintile = [1, 2, 3, 4, 5].map((quintile) => {
+      const group = rows.filter(
+        (row) => pollutionQuintileByGeoid.get(row.geoid) === quintile,
+      );
+      return {
+        quintile,
+        value: weightedAverage(group, measure.value, measure.weight),
+      };
+    });
+    const low = byQuintile.find((item) => item.quintile === 1)?.value ?? null;
+    const high = byQuintile.find((item) => item.quintile === 5)?.value ?? null;
+    return {
+      ...measure,
+      byQuintile,
+      low,
+      high,
+      gap: low != null && high != null ? high - low : null,
+    };
+  });
+}
+
+function rankGroups(
+  rows: TractRow[],
+  value: (row: TractRow) => number | null,
+  groups: number,
+): Map<string, number> {
+  const ranked = rows
+    .filter((row) => value(row) != null)
+    .sort((left, right) => {
+      const delta = (value(left) ?? 0) - (value(right) ?? 0);
+      return delta !== 0 ? delta : left.geoid.localeCompare(right.geoid);
+    });
+  const assigned = new Map<string, number>();
+  ranked.forEach((row, index) => {
+    assigned.set(
+      row.geoid,
+      Math.min(groups, Math.floor((index * groups) / ranked.length) + 1),
+    );
+  });
+  return assigned;
+}
+
+function QuintileBars({
+  rows,
+  highlightQuintile,
+  onSelect,
+  format,
+  maxValue,
+}: {
+  rows: { quintile: number; value: number | null }[];
+  highlightQuintile: number | null;
+  onSelect: (quintile: number) => void;
+  format: (value: number | null) => string;
+  maxValue: number;
+}) {
+  return (
+    <div className="space-y-3">
+      {rows.map((item) => (
+        <button
+          key={item.quintile}
+          type="button"
+          className="block w-full text-left"
+          onClick={() => onSelect(item.quintile)}
+        >
+          <div className="mb-1 flex items-center justify-between text-xs text-slate-700">
+            <span>{QUINTILE_LABELS[item.quintile]}</span>
+            <span>{format(item.value)}</span>
+          </div>
+          <div className="h-3 rounded-full bg-slate-100">
+            <div
+              className="h-3 rounded-full"
+              style={{
+                width: `${((item.value ?? 0) / maxValue) * 100}%`,
+                background: QUINTILE_COLORS[item.quintile],
+                outline:
+                  highlightQuintile === item.quintile
+                    ? "2px solid #0f172a"
+                    : undefined,
+              }}
+            />
+          </div>
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -79,18 +234,26 @@ export default function BurdenDashboard() {
     let cancelled = false;
     async function load() {
       try {
-        const [csvResponse, geoResponse, triResponse] = await Promise.all([
-          fetch("/data/tract_burden.csv"),
-          fetch("/data/tract_boundaries.geojson"),
-          fetch("/data/tri_facilities.csv"),
-        ]);
-        if (!csvResponse.ok || !geoResponse.ok || !triResponse.ok) {
+        const [csvResponse, geoResponse, triResponse, dacResponse] =
+          await Promise.all([
+            fetch("/data/tract_burden.csv"),
+            fetch("/data/tract_boundaries.geojson"),
+            fetch("/data/tri_facilities.csv"),
+            fetch("/data/sb535_dac_2026.csv"),
+          ]);
+        if (
+          !csvResponse.ok ||
+          !geoResponse.ok ||
+          !triResponse.ok ||
+          !dacResponse.ok
+        ) {
           throw new Error("The dashboard data files could not be opened.");
         }
-        const [csvText, geojson, triText] = await Promise.all([
+        const [csvText, geojson, triText, dacText] = await Promise.all([
           csvResponse.text(),
           geoResponse.json(),
           triResponse.text(),
+          dacResponse.text(),
         ]);
         const tractParsed = Papa.parse<Record<string, string>>(csvText, {
           header: true,
@@ -100,11 +263,24 @@ export default function BurdenDashboard() {
           header: true,
           skipEmptyLines: true,
         });
-        if (tractParsed.errors.length || facilityParsed.errors.length) {
+        const dacParsed = Papa.parse<Record<string, string>>(dacText, {
+          header: true,
+          skipEmptyLines: true,
+        });
+        if (
+          tractParsed.errors.length ||
+          facilityParsed.errors.length ||
+          dacParsed.errors.length
+        ) {
           throw new Error("The dashboard tables could not be read.");
         }
+        const designations = new Map(
+          dacParsed.data
+            .filter((row) => row.geoid && row.dac_type)
+            .map((row) => [row.geoid, row.dac_type]),
+        );
         if (cancelled) return;
-        setTracts(tractParsed.data.map(parseTract));
+        setTracts(tractParsed.data.map((row) => parseTract(row, designations)));
         setFacilities(facilityParsed.data.map(parseFacility));
         setBoundaries(geojson as GeoJSON.FeatureCollection);
         setStatus("ready");
@@ -138,25 +314,105 @@ export default function BurdenDashboard() {
     [tracts, selectedCounty],
   );
 
-  const statewideAsthma = useMemo(
-    () =>
-      weightedAverage(
-        statewideScored,
-        (row) => row.asthma_prevalence,
-        (row) => row.adult_population,
-      ),
-    [statewideScored],
-  );
-
-  const asthmaByQuintile = useMemo(() => {
+  const povertyByQuintile = useMemo(() => {
     return [1, 2, 3, 4, 5].map((quintile) => {
       const rows = viewScored.filter((row) => row.burden_quintile === quintile);
       return {
         quintile,
         value: weightedAverage(
           rows,
-          (row) => row.asthma_prevalence,
-          (row) => row.adult_population,
+          (row) => row.poverty_rate,
+          (row) => row.total_population,
+        ),
+      };
+    });
+  }, [viewScored]);
+
+  const pollutionQuintileByGeoid = useMemo(
+    () => rankGroups(statewideScored, (row) => row.pollution_percentile, 5),
+    [statewideScored],
+  );
+  const povertyBandByGeoid = useMemo(
+    () => rankGroups(statewideScored, (row) => row.poverty_rate, 3),
+    [statewideScored],
+  );
+
+  const healthByPollution = useMemo(
+    () => summarizeHealth(viewScored, pollutionQuintileByGeoid),
+    [pollutionQuintileByGeoid, viewScored],
+  );
+  const statewideHealthByPollution = useMemo(
+    () => summarizeHealth(statewideScored, pollutionQuintileByGeoid),
+    [pollutionQuintileByGeoid, statewideScored],
+  );
+
+  const healthWithinPoverty = useMemo(() => {
+    const bands = [
+      { id: 1, label: "Lower poverty third" },
+      { id: 2, label: "Middle poverty third" },
+      { id: 3, label: "Higher poverty third" },
+    ];
+    return bands.map((band) => ({
+      ...band,
+      measures: HEALTH_MEASURES.slice(0, 4).map((measure) => {
+        const rows = viewScored.filter(
+          (row) => povertyBandByGeoid.get(row.geoid) === band.id,
+        );
+        const low = weightedAverage(
+          rows.filter((row) => pollutionQuintileByGeoid.get(row.geoid) === 1),
+          measure.value,
+          measure.weight,
+        );
+        const high = weightedAverage(
+          rows.filter((row) => pollutionQuintileByGeoid.get(row.geoid) === 5),
+          measure.value,
+          measure.weight,
+        );
+        return {
+          id: measure.id,
+          label: measure.label,
+          format: measure.format,
+          low,
+          high,
+          gap: low != null && high != null ? high - low : null,
+        };
+      }),
+    }));
+  }, [pollutionQuintileByGeoid, povertyBandByGeoid, viewScored]);
+
+  const pollutionIncome = useMemo(() => {
+    const lowRows = viewScored.filter(
+      (row) => pollutionQuintileByGeoid.get(row.geoid) === 1,
+    );
+    const highRows = viewScored.filter(
+      (row) => pollutionQuintileByGeoid.get(row.geoid) === 5,
+    );
+    return {
+      low: weightedAverage(
+        lowRows,
+        (row) => row.median_household_income,
+        (row) => row.total_population,
+      ),
+      high: weightedAverage(
+        highRows,
+        (row) => row.median_household_income,
+        (row) => row.total_population,
+      ),
+    };
+  }, [pollutionQuintileByGeoid, viewScored]);
+
+  const designationByQuintile = useMemo(() => {
+    return [1, 2, 3, 4, 5].map((quintile) => {
+      const rows = viewScored.filter((row) => row.burden_quintile === quintile);
+      const designated = rows.filter((row) => row.sb535_dac);
+      return {
+        quintile,
+        tracts: rows.length,
+        designated: designated.length,
+        share: rows.length > 0 ? designated.length / rows.length : null,
+        population: designated.reduce(
+          (total, row) => total + (row.total_population ?? 0),
+          0,
         ),
       };
     });
@@ -278,9 +534,9 @@ export default function BurdenDashboard() {
       .slice(0, 10);
   }, [viewScored]);
 
-  const q5Asthma = asthmaByQuintile.find((item) => item.quintile === 5)?.value ?? null;
-  const asthmaGap =
-    q5Asthma != null && statewideAsthma != null ? q5Asthma - statewideAsthma : null;
+  const toggleQuintile = (quintile: number) => {
+    setHighlightQuintile((current) => (current === quintile ? null : quintile));
+  };
 
   if (status === "loading") {
     return (
@@ -313,11 +569,17 @@ export default function BurdenDashboard() {
     );
   }
 
-  const asthmaMax = Math.max(
-    10,
-    ...asthmaByQuintile.map((item) => item.value ?? 0),
-    statewideAsthma ?? 0,
+  const povertyMax = Math.max(
+    0.2,
+    ...povertyByQuintile.map((item) => item.value ?? 0),
   );
+  const q1Poverty =
+    povertyByQuintile.find((item) => item.quintile === 1)?.value ?? null;
+  const q5Poverty =
+    povertyByQuintile.find((item) => item.quintile === 5)?.value ?? null;
+  const q1Designation = designationByQuintile.find((item) => item.quintile === 1);
+  const q5Designation = designationByQuintile.find((item) => item.quintile === 5);
+  const legend = legendForMeasure(measure);
 
   return (
     <main className="mx-auto flex w-full max-w-[1200px] flex-col gap-4 px-4 py-5 md:px-6">
@@ -331,10 +593,10 @@ export default function BurdenDashboard() {
         </p>
         <p className="max-w-3xl text-sm leading-6 text-slate-600">
           Each shape is a 2020 California census tract. Darker blue means a
-          higher burden quintile. Use the dropdown to color the map by the
-          overall score, one component, or the adult asthma rate. Click a county
-          to filter the charts, and click a quintile bar to highlight those
-          tracts on the map.
+          higher value for the selected map measure. Use the dropdown to color
+          the map by burden, poverty, pollution burden, asthma ER visits, or
+          the 2026 SB 535 designation. Click a county to filter the charts, and
+          click a poverty bar to highlight those burden tracts on the map.
         </p>
       </header>
 
@@ -425,117 +687,212 @@ export default function BurdenDashboard() {
               showTri={showTri}
               selectedCounty={selectedCounty}
               highlightQuintile={highlightQuintile}
-              statewideAsthma={statewideAsthma}
               onCountySelect={setSelectedCounty}
             />
           </CardContent>
           <div className="flex flex-wrap gap-2 px-4 pb-4">
-            {[1, 2, 3, 4, 5].map((quintile) => (
+            {legend.map((item) => (
               <span
-                key={quintile}
+                key={item.label}
                 className="inline-flex items-center gap-1.5 text-xs text-slate-700"
               >
                 <span
                   className="size-3 rounded-sm"
-                  style={{ background: QUINTILE_COLORS[quintile] }}
+                  style={{ background: item.color }}
                 />
-                {QUINTILE_LABELS[quintile]}
+                {item.label}
               </span>
             ))}
-            <span className="inline-flex items-center gap-1.5 text-xs text-slate-700">
-              <span className="size-3 rounded-sm bg-[#d9d9d9]" />
-              No score
-            </span>
           </div>
         </Card>
 
         <div className="flex flex-col gap-4">
           <Card>
             <CardHeader>
-              <CardTitle>Does burden track health?</CardTitle>
+              <CardTitle>Does burden track poverty?</CardTitle>
               <CardDescription>
-                Adult-weighted asthma rate by burden quintile
+                Population-weighted poverty rate by burden quintile
                 {selectedCounty ? ` in ${selectedCounty}` : ""}.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-              {asthmaByQuintile.map((item) => (
-                <button
-                  key={item.quintile}
-                  type="button"
-                  className="block w-full text-left"
-                  onClick={() =>
-                    setHighlightQuintile((current) =>
-                      current === item.quintile ? null : item.quintile,
-                    )
-                  }
-                >
-                  <div className="mb-1 flex items-center justify-between text-xs text-slate-700">
-                    <span>{QUINTILE_LABELS[item.quintile]}</span>
-                    <span>{formatAsthma(item.value)}</span>
-                  </div>
-                  <div className="h-3 rounded-full bg-slate-100">
-                    <div
-                      className="h-3 rounded-full"
-                      style={{
-                        width: `${((item.value ?? 0) / asthmaMax) * 100}%`,
-                        background: QUINTILE_COLORS[item.quintile],
-                        outline:
-                          highlightQuintile === item.quintile
-                            ? "2px solid #0f172a"
-                            : undefined,
-                      }}
-                    />
-                  </div>
-                </button>
-              ))}
+              <QuintileBars
+                rows={povertyByQuintile}
+                highlightQuintile={highlightQuintile}
+                onSelect={toggleQuintile}
+                format={formatPercentShare}
+                maxValue={povertyMax}
+              />
               <p className="text-xs leading-5 text-slate-600">
-                Statewide adult-weighted average among scored tracts:{" "}
-                {formatAsthma(statewideAsthma)}. Highest-burden tracts sit{" "}
-                {asthmaGap == null
-                  ? "an unknown amount"
-                  : `${asthmaGap >= 0 ? "+" : ""}${asthmaGap.toFixed(2)}`}{" "}
-                percentage points from that average.
+                Poverty is one of the six indicators in the population
+                vulnerability component. Lowest-burden tracts:{" "}
+                {formatPercentShare(q1Poverty)}. Highest-burden tracts:{" "}
+                {formatPercentShare(q5Poverty)}.
               </p>
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Who lives in the highest-burden tracts?</CardTitle>
-              <CardDescription>
-                Population-weighted demographic comparison
-                {selectedCounty ? ` for ${selectedCounty}` : ""}.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {demographics.metrics.map((metric) => (
-                <div key={metric.label} className="space-y-1">
-                  <p className="text-xs font-medium text-slate-700">{metric.label}</p>
-                  <div className="grid grid-cols-3 gap-2 text-xs">
-                    {demographics.groups.map((group) => (
-                      <div
-                        key={group.id}
-                        className="rounded-md px-2 py-1.5 text-slate-800"
-                        style={{ background: `${group.color}33` }}
-                      >
-                        <div className="text-[11px] text-slate-600">{group.label}</div>
-                        <div className="font-medium">
-                          {metric.format(metric.value(group.rows))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
-              <p className="text-xs leading-5 text-slate-600">
-                Income is a population-weighted average of tract median incomes.
-                It is a comparison measure for these groups.
-              </p>
-            </CardContent>
-          </Card>
         </div>
       </section>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Does pollution burden track health?</CardTitle>
+          <CardDescription>
+            Health measures by CalEnviroScreen pollution burden quintile
+            {selectedCounty ? ` in ${selectedCounty}` : ""}. These health
+            measures stay outside this dashboard&apos;s burden score. The
+            comparison uses pollution burden because the overall
+            CalEnviroScreen score already includes these health measures.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <p className="text-sm leading-6 text-slate-700">
+            Lowest pollution-burden tracts have a population-weighted average of
+            tract median incomes of {formatIncome(pollutionIncome.low)}. Highest
+            pollution-burden tracts have {formatIncome(pollutionIncome.high)}.
+            The tables below also compare high and low pollution tracts inside
+            the same poverty third.
+          </p>
+          <div className="grid gap-4 md:grid-cols-2">
+            {healthByPollution.slice(0, 4).map((measure) => {
+              const maxValue = Math.max(
+                1,
+                ...measure.byQuintile.map((item) => item.value ?? 0),
+              );
+              return (
+                <div key={measure.id} className="space-y-2">
+                  <p className="text-sm font-medium text-slate-900">
+                    {measure.label}
+                  </p>
+                  <p className="text-xs text-slate-600">{measure.unit}</p>
+                  {measure.byQuintile.map((item) => (
+                    <div key={item.quintile}>
+                      <div className="mb-1 flex items-center justify-between text-xs text-slate-700">
+                        <span>{POLLUTION_QUINTILE_LABELS[item.quintile]}</span>
+                        <span>{measure.format(item.value)}</span>
+                      </div>
+                      <div className="h-2.5 rounded-full bg-slate-100">
+                        <div
+                          className="h-2.5 rounded-full"
+                          style={{
+                            width: `${((item.value ?? 0) / maxValue) * 100}%`,
+                            background: QUINTILE_COLORS[item.quintile],
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+
+          <div>
+            <h3 className="text-sm font-medium text-slate-900">
+              All health measures tested
+            </h3>
+            <p className="mt-1 text-sm leading-6 text-slate-600">
+              Asthma ER visits, heart attack ER visits, and low birth weight
+              are included because pollution can plausibly affect them.
+              Diabetes, asthma prevalence, and COPD prevalence are included
+              as well. A small gap is reported with the larger gaps.
+            </p>
+            <div className="mt-3 overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Measure</TableHead>
+                    <TableHead>Lowest pollution</TableHead>
+                    <TableHead>Highest pollution</TableHead>
+                    <TableHead>Gap</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {healthByPollution.map((measure) => (
+                    <TableRow key={measure.id}>
+                      <TableCell>{measure.label}</TableCell>
+                      <TableCell>{measure.format(measure.low)}</TableCell>
+                      <TableCell>{measure.format(measure.high)}</TableCell>
+                      <TableCell>{formatGap(measure.gap, measure.format)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </div>
+
+          <div>
+            <h3 className="text-sm font-medium text-slate-900">
+              Same comparison inside poverty thirds
+            </h3>
+            <p className="mt-1 text-sm leading-6 text-slate-600">
+              Each cell is the highest pollution-burden value minus the lowest
+              pollution-burden value among tracts in that poverty third.
+            </p>
+            <div className="mt-3 overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Poverty third</TableHead>
+                    <TableHead>Asthma ER visits</TableHead>
+                    <TableHead>Heart attack ER visits</TableHead>
+                    <TableHead>Low birth weight</TableHead>
+                    <TableHead>Diabetes</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {healthWithinPoverty.map((band) => (
+                    <TableRow key={band.id}>
+                      <TableCell>{band.label}</TableCell>
+                      {band.measures.map((measure) => (
+                        <TableCell key={measure.id}>
+                          {formatGap(measure.gap, measure.format)}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Who lives in the highest-burden tracts?</CardTitle>
+          <CardDescription>
+            Population-weighted demographic comparison
+            {selectedCounty ? ` for ${selectedCounty}` : ""}.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {demographics.metrics.map((metric) => (
+            <div key={metric.label} className="space-y-1">
+              <p className="text-xs font-medium text-slate-700">{metric.label}</p>
+              <div className="grid grid-cols-3 gap-2 text-xs">
+                {demographics.groups.map((group) => (
+                  <div
+                    key={group.id}
+                    className="rounded-md px-2 py-1.5 text-slate-800"
+                    style={{ background: `${group.color}33` }}
+                  >
+                    <div className="text-[11px] text-slate-600">{group.label}</div>
+                    <div className="font-medium">
+                      {metric.format(metric.value(group.rows))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+          <p className="text-xs leading-5 text-slate-600">
+            Income is a population-weighted average of tract median incomes.
+            It is a comparison measure for these groups.
+          </p>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
@@ -557,10 +914,9 @@ export default function BurdenDashboard() {
                   <TableHead>Tract</TableHead>
                   <TableHead>County</TableHead>
                   <TableHead>Score</TableHead>
-                  <TableHead>Hazard</TableHead>
-                  <TableHead>Pollution</TableHead>
-                  <TableHead>Vulnerability</TableHead>
-                  <TableHead>Asthma</TableHead>
+                  <TableHead>Poverty</TableHead>
+                  <TableHead>Asthma ER visits</TableHead>
+                  <TableHead>SB 535</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -569,14 +925,11 @@ export default function BurdenDashboard() {
                     <TableCell>{tract.geoid}</TableCell>
                     <TableCell>{tract.county_name}</TableCell>
                     <TableCell>{formatScore(tract.cumulative_burden_score)}</TableCell>
-                    <TableCell>{formatScore(tract.hazard_exposure_pct)}</TableCell>
+                    <TableCell>{formatPercentShare(tract.poverty_rate)}</TableCell>
+                    <TableCell>{formatRate(tract.asthma_ed_rate)}</TableCell>
                     <TableCell>
-                      {formatScore(tract.pollution_proximity_pct)}
+                      {tract.sb535_dac ? "Designated" : "Not designated"}
                     </TableCell>
-                    <TableCell>
-                      {formatScore(tract.population_vulnerability_pct)}
-                    </TableCell>
-                    <TableCell>{formatAsthma(tract.asthma_prevalence)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -600,22 +953,22 @@ export default function BurdenDashboard() {
         </Card>
         <Card>
           <CardHeader>
-            <CardTitle>Highest-burden tracts have lower income</CardTitle>
+            <CardTitle>Highest-burden tracts have higher poverty</CardTitle>
           </CardHeader>
           <CardContent className="text-sm leading-6 text-slate-700">
-            The population-weighted average of tract median incomes is{" "}
-            {formatIncome(
+            Population-weighted poverty is{" "}
+            {formatPercentShare(
               weightedAverage(
                 statewideScored.filter((row) => row.burden_quintile === 5),
-                (row) => row.median_household_income,
+                (row) => row.poverty_rate,
                 (row) => row.total_population,
               ),
             )}{" "}
             in highest-burden tracts and{" "}
-            {formatIncome(
+            {formatPercentShare(
               weightedAverage(
                 statewideScored.filter((row) => row.burden_quintile === 1),
-                (row) => row.median_household_income,
+                (row) => row.poverty_rate,
                 (row) => row.total_population,
               ),
             )}{" "}
@@ -624,46 +977,167 @@ export default function BurdenDashboard() {
         </Card>
         <Card>
           <CardHeader>
-            <CardTitle>Asthma rises slightly with burden</CardTitle>
+            <CardTitle>Asthma ER visits rise with pollution burden</CardTitle>
           </CardHeader>
           <CardContent className="text-sm leading-6 text-slate-700">
-            Adult-weighted asthma is{" "}
-            {formatAsthma(
-              weightedAverage(
-                statewideScored.filter((row) => row.burden_quintile === 5),
-                (row) => row.asthma_prevalence,
-                (row) => row.adult_population,
-              ),
+            Age-adjusted asthma ER visits are{" "}
+            {formatRate(
+              statewideHealthByPollution.find((measure) => measure.id === "asthmaEr")
+                ?.high ?? null,
             )}{" "}
-            in highest-burden tracts and{" "}
-            {formatAsthma(statewideAsthma)} statewide.
+            in the highest pollution-burden tracts and{" "}
+            {formatRate(
+              statewideHealthByPollution.find((measure) => measure.id === "asthmaEr")
+                ?.low ?? null,
+            )}{" "}
+            in the lowest pollution-burden tracts. Asthma prevalence and COPD
+            prevalence stay nearly flat across the same pollution groups.
           </CardContent>
         </Card>
       </section>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Policy decisions linked to these communities</CardTitle>
+          <CardDescription>
+            These laws and designations set reporting rules, community programs,
+            and climate funding priorities. The tract burden score comes from
+            hazard, pollution proximity, and population vulnerability data.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <div className="grid gap-3 md:grid-cols-2">
+            {POLICY_DECISIONS.map((item) => (
+              <div
+                key={item.title}
+                className="rounded-lg bg-slate-50 p-3 ring-1 ring-slate-200"
+              >
+                <p className="text-xs font-medium text-slate-500">{item.year}</p>
+                <p className="mt-1 text-sm font-medium text-slate-900">
+                  {item.title}
+                </p>
+                <p className="mt-1 text-sm leading-6 text-slate-700">
+                  {item.detail}
+                </p>
+                <a
+                  className="mt-2 inline-block text-xs text-slate-600 underline"
+                  href={item.href}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {item.source}
+                </a>
+              </div>
+            ))}
+          </div>
+
+          <div>
+            <h3 className="text-sm font-medium text-slate-900">
+              2026 SB 535 designation by burden quintile
+              {selectedCounty ? ` in ${selectedCounty}` : ""}
+            </h3>
+            <p className="mt-1 text-sm leading-6 text-slate-600">
+              CalEPA uses CalEnviroScreen to name disadvantaged communities for
+              SB 535. This comparison shows how that 2026 list lines up with
+              this dashboard&apos;s burden quintiles.
+            </p>
+            <div className="mt-3 space-y-3">
+              {designationByQuintile.map((item) => (
+                <button
+                  key={item.quintile}
+                  type="button"
+                  className="block w-full text-left"
+                  onClick={() => toggleQuintile(item.quintile)}
+                >
+                  <div className="mb-1 flex items-center justify-between text-xs text-slate-700">
+                    <span>{QUINTILE_LABELS[item.quintile]}</span>
+                    <span>
+                      {item.share == null
+                        ? "No scored tracts"
+                        : `${(item.share * 100).toFixed(1)}% of tracts`}
+                    </span>
+                  </div>
+                  <div className="h-3 rounded-full bg-slate-100">
+                    <div
+                      className="h-3 rounded-full"
+                      style={{
+                        width: `${((item.share ?? 0) * 100).toFixed(1)}%`,
+                        background: QUINTILE_COLORS[item.quintile],
+                        outline:
+                          highlightQuintile === item.quintile
+                            ? "2px solid #0f172a"
+                            : undefined,
+                      }}
+                    />
+                  </div>
+                </button>
+              ))}
+            </div>
+            <p className="mt-3 text-xs leading-5 text-slate-600">
+              {q5Designation && q1Designation
+                ? `${q5Designation.designated.toLocaleString("en-US")} of ${q5Designation.tracts.toLocaleString("en-US")} highest-burden tracts are designated, covering ${q5Designation.population.toLocaleString("en-US")} people. ${q1Designation.designated.toLocaleString("en-US")} of ${q1Designation.tracts.toLocaleString("en-US")} lowest-burden tracts are designated, covering ${q1Designation.population.toLocaleString("en-US")} people.`
+                : "Designation counts are unavailable for this filter."}
+            </p>
+          </div>
+
+          <div>
+            <h3 className="text-sm font-medium text-slate-900">
+              AB 617 selected communities
+            </h3>
+            <p className="mt-1 text-sm leading-6 text-slate-600">
+              CARB selected these 19 communities for local air monitoring or
+              emissions reduction plans. The list names those communities and
+              their air districts.
+            </p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              {AB617_COMMUNITIES.map((community) => (
+                <div
+                  key={community.name}
+                  className="rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-700 ring-1 ring-slate-200"
+                >
+                  <div className="font-medium text-slate-900">{community.name}</div>
+                  <div className="text-xs text-slate-600">{community.district}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
       <footer className="space-y-2 pb-6 text-xs leading-5 text-slate-600">
         <p>
           Sources: 2020 Census TIGER/Line tract boundaries; FEMA National Risk
           Index December 2025 v1.20; ACS 2020-2024 5-year estimates; CDC PLACES
-          December 2025 release with 2023 BRFSS asthma estimates; EPA TRI
-          reporting year 2025; CalEnviroScreen 5.0 PM2.5 and ozone for 2022-2024;
-          NASA FIRMS VIIRS NOAA-20 fire detections for 2025; NOAA HMS smoke
-          polygons for 2025.
+          December 2025 release with 2023 BRFSS asthma and COPD estimates; EPA
+          TRI reporting year 2025; CalEnviroScreen 5.0 pollution burden, PM2.5,
+          ozone, asthma ER visits, heart attack ER visits, low birth weight, and
+          diabetes; NASA FIRMS VIIRS NOAA-20 fire detections for 2025; NOAA HMS
+          smoke polygons for 2025; CalEPA 2026 SB 535 disadvantaged community
+          census tracts.
         </p>
         <p>
           The cumulative burden score is the equal-weight average of three
           statewide percentile components: hazard exposure, pollution proximity,
           and population vulnerability. Each component averages the statewide
-          percentile ranks of its indicators. Asthma stays outside the score.
-          Demographic comparisons use ACS tract population as the weight. Asthma
-          comparisons use PLACES adult population as the weight.
+          percentile ranks of its indicators. Poverty is one of the vulnerability
+          indicators. Health measures stay outside the score. Demographic and
+          poverty comparisons use ACS tract population as the weight. Asthma ER
+          visits, heart attack ER visits, and low birth weight use ACS tract
+          population as the weight. Diabetes, asthma prevalence, and COPD
+          prevalence use PLACES adult population as the weight.
         </p>
         <p>
           The layers use different years. Tract averages describe the tract.
           People in the same tract can have different exposures and health
           outcomes. TRI proximity measures facility location near a tract. The
-          asthma comparison is a tract-level association. A population-weighted
-          average of tract median incomes is a comparison measure for the group.
+          poverty, health, and SB 535 comparisons are tract-level associations.
+          Health comparisons are grouped by pollution burden. A
+          population-weighted average of tract median incomes is a comparison
+          measure for the group. Low birth weight uses tract population as the
+          weight because birth counts are not in this export. The policy list
+          records laws and designations
+          that measure burden, require facility reporting, or direct funding and
+          local air programs.
         </p>
       </footer>
     </main>
