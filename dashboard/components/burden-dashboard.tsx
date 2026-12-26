@@ -74,6 +74,13 @@ const POLLUTION_QUINTILE_LABELS: Record<number, string> = {
   5: "Highest pollution burden",
 };
 
+const CHART_MEASURE_IDS = new Set([
+  "asthmaEr",
+  "heartAttack",
+  "lbw",
+  "diabetes",
+]);
+
 const HEALTH_MEASURES = [
   {
     id: "asthmaEr",
@@ -148,6 +155,29 @@ function summarizeHealth(
       high,
       gap: low != null && high != null ? high - low : null,
     };
+  });
+}
+
+function relativeEffect(low: number | null, high: number | null): number | null {
+  if (low == null || high == null || low === 0) return null;
+  return (high - low) / Math.abs(low);
+}
+
+function sortByEffect<
+  T extends { label: string; low: number | null; high: number | null },
+>(items: T[]): T[] {
+  return [...items].sort((left, right) => {
+    const leftEffect = relativeEffect(left.low, left.high);
+    const rightEffect = relativeEffect(right.low, right.high);
+    if (leftEffect == null && rightEffect == null) {
+      return left.label.localeCompare(right.label);
+    }
+    if (leftEffect == null) return 1;
+    if (rightEffect == null) return -1;
+    const magnitude = Math.abs(rightEffect) - Math.abs(leftEffect);
+    if (magnitude !== 0) return magnitude;
+    if (rightEffect !== leftEffect) return rightEffect - leftEffect;
+    return left.label.localeCompare(right.label);
   });
 }
 
@@ -338,8 +368,13 @@ export default function BurdenDashboard() {
   );
 
   const healthByPollution = useMemo(
-    () => summarizeHealth(viewScored, pollutionQuintileByGeoid),
+    () => sortByEffect(summarizeHealth(viewScored, pollutionQuintileByGeoid)),
     [pollutionQuintileByGeoid, viewScored],
+  );
+  const healthCharts = useMemo(
+    () =>
+      healthByPollution.filter((measure) => CHART_MEASURE_IDS.has(measure.id)),
+    [healthByPollution],
   );
   const statewideHealthByPollution = useMemo(
     () => summarizeHealth(statewideScored, pollutionQuintileByGeoid),
@@ -354,7 +389,7 @@ export default function BurdenDashboard() {
     ];
     return bands.map((band) => ({
       ...band,
-      measures: HEALTH_MEASURES.slice(0, 4).map((measure) => {
+      measures: healthCharts.map((measure) => {
         const rows = viewScored.filter(
           (row) => povertyBandByGeoid.get(row.geoid) === band.id,
         );
@@ -378,7 +413,7 @@ export default function BurdenDashboard() {
         };
       }),
     }));
-  }, [pollutionQuintileByGeoid, povertyBandByGeoid, viewScored]);
+  }, [healthCharts, pollutionQuintileByGeoid, povertyBandByGeoid, viewScored]);
 
   const pollutionIncome = useMemo(() => {
     const lowRows = viewScored.filter(
@@ -760,7 +795,7 @@ export default function BurdenDashboard() {
             the same poverty third.
           </p>
           <div className="grid gap-4 md:grid-cols-2">
-            {healthByPollution.slice(0, 4).map((measure) => {
+            {healthCharts.map((measure) => {
               const maxValue = Math.max(
                 1,
                 ...measure.byQuintile.map((item) => item.value ?? 0),
@@ -801,7 +836,8 @@ export default function BurdenDashboard() {
               Asthma ER visits, heart attack ER visits, and low birth weight
               are included because pollution can plausibly affect them.
               Diabetes, asthma prevalence, and COPD prevalence are included
-              as well.
+              as well. Measures are ordered by the change from the lowest to
+              the highest pollution-burden tracts.
             </p>
             <div className="mt-3 space-y-3 md:hidden">
               {healthByPollution.map((measure) => (
@@ -868,10 +904,9 @@ export default function BurdenDashboard() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Poverty third</TableHead>
-                    <TableHead>Asthma ER visits</TableHead>
-                    <TableHead>Heart attack ER visits</TableHead>
-                    <TableHead>Low birth weight</TableHead>
-                    <TableHead>Diabetes</TableHead>
+                    {(healthWithinPoverty[0]?.measures ?? []).map((measure) => (
+                      <TableHead key={measure.id}>{measure.label}</TableHead>
+                    ))}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
