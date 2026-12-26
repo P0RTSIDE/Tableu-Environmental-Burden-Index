@@ -74,13 +74,6 @@ const POLLUTION_QUINTILE_LABELS: Record<number, string> = {
   5: "Highest pollution burden",
 };
 
-const CHART_MEASURE_IDS = new Set([
-  "asthmaEr",
-  "heartAttack",
-  "lbw",
-  "diabetes",
-]);
-
 const HEALTH_MEASURES = [
   {
     id: "asthmaEr",
@@ -158,27 +151,60 @@ function summarizeHealth(
   });
 }
 
-function relativeEffect(low: number | null, high: number | null): number | null {
-  if (low == null || high == null || low === 0) return null;
-  return (high - low) / Math.abs(low);
-}
+function spearman(
+  rows: TractRow[],
+  left: (row: TractRow) => number | null,
+  right: (row: TractRow) => number | null,
+): number | null {
+  const pairs = rows
+    .map((row) => [left(row), right(row)] as const)
+    .filter(
+      (pair): pair is readonly [number, number] =>
+        pair[0] != null && pair[1] != null,
+    );
+  if (pairs.length < 3) return null;
 
-function sortByEffect<
-  T extends { label: string; low: number | null; high: number | null },
->(items: T[]): T[] {
-  return [...items].sort((left, right) => {
-    const leftEffect = relativeEffect(left.low, left.high);
-    const rightEffect = relativeEffect(right.low, right.high);
-    if (leftEffect == null && rightEffect == null) {
-      return left.label.localeCompare(right.label);
+  const rank = (values: number[]) => {
+    const order = values
+      .map((value, index) => ({ value, index }))
+      .sort((a, b) => a.value - b.value || a.index - b.index);
+    const ranks = new Array<number>(values.length);
+    let start = 0;
+    while (start < order.length) {
+      let end = start;
+      while (
+        end + 1 < order.length &&
+        order[end + 1].value === order[start].value
+      ) {
+        end += 1;
+      }
+      const average = (start + end) / 2 + 1;
+      for (let index = start; index <= end; index += 1) {
+        ranks[order[index].index] = average;
+      }
+      start = end + 1;
     }
-    if (leftEffect == null) return 1;
-    if (rightEffect == null) return -1;
-    const magnitude = Math.abs(rightEffect) - Math.abs(leftEffect);
-    if (magnitude !== 0) return magnitude;
-    if (rightEffect !== leftEffect) return rightEffect - leftEffect;
-    return left.label.localeCompare(right.label);
-  });
+    return ranks;
+  };
+
+  const leftRanks = rank(pairs.map((pair) => pair[0]));
+  const rightRanks = rank(pairs.map((pair) => pair[1]));
+  const leftMean =
+    leftRanks.reduce((total, value) => total + value, 0) / leftRanks.length;
+  const rightMean =
+    rightRanks.reduce((total, value) => total + value, 0) / rightRanks.length;
+  let numerator = 0;
+  let leftSpread = 0;
+  let rightSpread = 0;
+  for (let index = 0; index < leftRanks.length; index += 1) {
+    const leftDelta = leftRanks[index] - leftMean;
+    const rightDelta = rightRanks[index] - rightMean;
+    numerator += leftDelta * rightDelta;
+    leftSpread += leftDelta * leftDelta;
+    rightSpread += rightDelta * rightDelta;
+  }
+  const denominator = Math.sqrt(leftSpread * rightSpread);
+  return denominator === 0 ? null : numerator / denominator;
 }
 
 function rankGroups(
@@ -368,13 +394,8 @@ export default function BurdenDashboard() {
   );
 
   const healthByPollution = useMemo(
-    () => sortByEffect(summarizeHealth(viewScored, pollutionQuintileByGeoid)),
+    () => summarizeHealth(viewScored, pollutionQuintileByGeoid),
     [pollutionQuintileByGeoid, viewScored],
-  );
-  const healthCharts = useMemo(
-    () =>
-      healthByPollution.filter((measure) => CHART_MEASURE_IDS.has(measure.id)),
-    [healthByPollution],
   );
   const statewideHealthByPollution = useMemo(
     () => summarizeHealth(statewideScored, pollutionQuintileByGeoid),
@@ -389,7 +410,7 @@ export default function BurdenDashboard() {
     ];
     return bands.map((band) => ({
       ...band,
-      measures: healthCharts.map((measure) => {
+      measures: HEALTH_MEASURES.slice(0, 4).map((measure) => {
         const rows = viewScored.filter(
           (row) => povertyBandByGeoid.get(row.geoid) === band.id,
         );
@@ -413,7 +434,7 @@ export default function BurdenDashboard() {
         };
       }),
     }));
-  }, [healthCharts, pollutionQuintileByGeoid, povertyBandByGeoid, viewScored]);
+  }, [pollutionQuintileByGeoid, povertyBandByGeoid, viewScored]);
 
   const pollutionIncome = useMemo(() => {
     const lowRows = viewScored.filter(
@@ -568,6 +589,73 @@ export default function BurdenDashboard() {
       )
       .slice(0, 10);
   }, [viewScored]);
+
+  const policyCards = useMemo(() => {
+    const lowest = statewideScored.filter((row) => row.burden_quintile === 1);
+    const highest = statewideScored.filter((row) => row.burden_quintile === 5);
+    const triLow = mean(lowest, (row) => row.facility_count_5km);
+    const triHigh = mean(highest, (row) => row.facility_count_5km);
+    const designatedShare = (rows: TractRow[]) =>
+      rows.length === 0
+        ? null
+        : rows.filter((row) => row.sb535_dac).length / rows.length;
+    const designationLow = designatedShare(lowest);
+    const designationHigh = designatedShare(highest);
+    const triAlignment = spearman(
+      statewideScored,
+      (row) => row.cumulative_burden_score,
+      (row) => row.facility_count_5km,
+    );
+    const designationAlignment = spearman(
+      statewideScored,
+      (row) => row.cumulative_burden_score,
+      (row) => (row.sb535_dac ? 1 : 0),
+    );
+    const notes: Record<string, string> = {
+      epcra:
+        triLow == null || triHigh == null
+          ? "This dashboard has no TRI proximity result for this decision."
+          : `Highest-burden tracts average ${triHigh.toFixed(1)} TRI facilities within 5 km. Lowest-burden tracts average ${triLow.toFixed(1)}. The burden score uses TRI facility proximity.`,
+      sb535:
+        designationLow == null || designationHigh == null
+          ? "This dashboard has no designation result for this decision."
+          : `${(designationHigh * 100).toFixed(1)}% of highest-burden tracts are on the 2026 disadvantaged community list. ${(designationLow * 100).toFixed(1)}% of lowest-burden tracts are on the list.`,
+      designation:
+        designationLow == null || designationHigh == null
+          ? "This dashboard has no designation result for this decision."
+          : `${(designationHigh * 100).toFixed(1)}% of highest-burden tracts are on the 2026 disadvantaged community list. ${(designationLow * 100).toFixed(1)}% of lowest-burden tracts are on the list.`,
+      ab32: "This dashboard has no tract result for this decision.",
+      ab1550: "This dashboard has no tract result for this decision.",
+      ab617: "This dashboard has no tract result for this decision.",
+    };
+    const alignment: Record<string, number | null> = {
+      epcra: triAlignment,
+      sb535: designationAlignment,
+      designation: designationAlignment,
+      ab32: null,
+      ab1550: null,
+      ab617: null,
+    };
+    return [...POLICY_DECISIONS]
+      .map((item) => ({
+        ...item,
+        note: notes[item.id],
+        alignment: alignment[item.id],
+      }))
+      .sort((left, right) => {
+        const leftScore =
+          left.alignment == null ? null : Math.abs(left.alignment);
+        const rightScore =
+          right.alignment == null ? null : Math.abs(right.alignment);
+        if (leftScore == null && rightScore == null) {
+          return Number(left.year) - Number(right.year);
+        }
+        if (leftScore == null) return 1;
+        if (rightScore == null) return -1;
+        if (rightScore !== leftScore) return rightScore - leftScore;
+        return Number(right.year) - Number(left.year);
+      });
+  }, [statewideScored]);
 
   const toggleQuintile = (quintile: number) => {
     setHighlightQuintile((current) => (current === quintile ? null : quintile));
@@ -795,7 +883,7 @@ export default function BurdenDashboard() {
             the same poverty third.
           </p>
           <div className="grid gap-4 md:grid-cols-2">
-            {healthCharts.map((measure) => {
+            {healthByPollution.slice(0, 4).map((measure) => {
               const maxValue = Math.max(
                 1,
                 ...measure.byQuintile.map((item) => item.value ?? 0),
@@ -836,8 +924,7 @@ export default function BurdenDashboard() {
               Asthma ER visits, heart attack ER visits, and low birth weight
               are included because pollution can plausibly affect them.
               Diabetes, asthma prevalence, and COPD prevalence are included
-              as well. Measures are ordered by the change from the lowest to
-              the highest pollution-burden tracts.
+              as well.
             </p>
             <div className="mt-3 space-y-3 md:hidden">
               {healthByPollution.map((measure) => (
@@ -904,9 +991,10 @@ export default function BurdenDashboard() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Poverty third</TableHead>
-                    {(healthWithinPoverty[0]?.measures ?? []).map((measure) => (
-                      <TableHead key={measure.id}>{measure.label}</TableHead>
-                    ))}
+                    <TableHead>Asthma ER visits</TableHead>
+                    <TableHead>Heart attack ER visits</TableHead>
+                    <TableHead>Low birth weight</TableHead>
+                    <TableHead>Diabetes</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -1090,11 +1178,13 @@ export default function BurdenDashboard() {
             These laws and designations set reporting rules, community programs,
             and climate funding priorities. The tract burden score comes from
             hazard, pollution proximity, and population vulnerability data.
+            Decisions are ordered by how closely the available tract results
+            line up with burden.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
           <div className="grid gap-3 md:grid-cols-2">
-            {POLICY_DECISIONS.map((item) => (
+            {policyCards.map((item) => (
               <div
                 key={item.title}
                 className="rounded-lg bg-slate-50 p-3 ring-1 ring-slate-200"
@@ -1105,6 +1195,9 @@ export default function BurdenDashboard() {
                 </p>
                 <p className="mt-1 text-sm leading-6 text-slate-700">
                   {item.detail}
+                </p>
+                <p className="mt-2 text-sm leading-6 text-slate-700">
+                  {item.note}
                 </p>
                 <a
                   className="mt-2 inline-block text-xs text-slate-600 underline"

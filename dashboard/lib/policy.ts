@@ -1,4 +1,5 @@
 export type PolicyDecision = {
+  id: "epcra" | "ab32" | "sb535" | "ab1550" | "ab617" | "designation";
   year: string;
   title: string;
   detail: string;
@@ -8,6 +9,7 @@ export type PolicyDecision = {
 
 export const POLICY_DECISIONS: PolicyDecision[] = [
   {
+    id: "epcra",
     year: "1986",
     title: "Emergency Planning and Community Right-to-Know Act",
     detail:
@@ -16,6 +18,7 @@ export const POLICY_DECISIONS: PolicyDecision[] = [
     href: "https://www.epa.gov/toxics-release-inventory-tri-program/history-toxics-release-inventory-tri-program",
   },
   {
+    id: "ab32",
     year: "2006",
     title: "AB 32, Global Warming Solutions Act",
     detail:
@@ -24,6 +27,7 @@ export const POLICY_DECISIONS: PolicyDecision[] = [
     href: "https://ww2.arb.ca.gov/resources/fact-sheets/ab-32-global-warming-solutions-act-2006",
   },
   {
+    id: "sb535",
     year: "2012",
     title: "SB 535, disadvantaged community investments",
     detail:
@@ -32,6 +36,7 @@ export const POLICY_DECISIONS: PolicyDecision[] = [
     href: "https://oehha.ca.gov/calenviroscreen/sb535",
   },
   {
+    id: "ab1550",
     year: "2016",
     title: "AB 1550, priority population funding",
     detail:
@@ -40,6 +45,7 @@ export const POLICY_DECISIONS: PolicyDecision[] = [
     href: "https://www.caclimateinvestments.ca.gov/priority-populations",
   },
   {
+    id: "ab617",
     year: "2017",
     title: "AB 617, Community Air Protection Program",
     detail:
@@ -48,6 +54,7 @@ export const POLICY_DECISIONS: PolicyDecision[] = [
     href: "https://ww2.arb.ca.gov/capp/com/selected-communities-in-the-program",
   },
   {
+    id: "designation",
     year: "2026",
     title: "CalEPA disadvantaged community designation",
     detail:

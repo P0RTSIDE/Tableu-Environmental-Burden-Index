@@ -24,6 +24,7 @@ export type TractRow = {
   asian_nh_share: number | null;
   limited_english_share: number | null;
   renter_share: number | null;
+  facility_count_5km: number | null;
   asthma_prevalence: number | null;
   copd_prevalence: number | null;
   pollution_percentile: number | null;
@@ -122,6 +123,7 @@ export function parseTract(
     asian_nh_share: parseNumber(row.asian_nh_share),
     limited_english_share: parseNumber(row.limited_english_share),
     renter_share: parseNumber(row.renter_share),
+    facility_count_5km: parseNumber(row.facility_count_5km),
     asthma_prevalence: parseNumber(row.asthma_prevalence),
     copd_prevalence: parseNumber(row.copd_prevalence),
     pollution_percentile: parseNumber(row.pollution_percentile),
