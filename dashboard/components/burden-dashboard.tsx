@@ -667,6 +667,11 @@ export default function BurdenDashboard() {
           )}
         </div>
       </div>
+      <p className="text-sm leading-6 text-slate-600">
+        TRI facilities are industrial sites that report toxic chemical releases
+        to the U.S. EPA Toxics Release Inventory. Turn on the switch to show
+        the 2025 California facility locations on the map.
+      </p>
 
       <section className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(280px,1fr)]">
         <Card className="min-h-[420px] lg:min-h-[640px]">
